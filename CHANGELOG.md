@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-**CHORDS** (hold ARP): each white key plays a whole chord, led from the last so its notes move little, over a
+**CHORDS** (hold ARP): each white key plays a whole chord, the same notes every time, over a
 river that breaks on a beach. The keys light for what goes well next.
-- K1 COLOR (twelve, from bare fifths to stacked fourths), K2 SPREAD, K3 STRUM, K4 SET: 26 sets of seven chords, each with
+- K1 COLOR (thirteen, from bare fifths to stacked fourths and slash chords), K2 SPREAD (eight ways to lay it out, by name), K3 STRUM, K4 SET: 26 sets of seven chords, each with
   the order they are often played in. C# and D# go back and on through it, D# held goes on every bar, on the loop's
   bar lines. F#, G# and A# alter a chord: minor or major, a seventh, suspended.
 - A take keeps a chord together: it snaps as one, its strum as it was played. In STEP it goes in one step.

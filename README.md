@@ -365,25 +365,26 @@ sand the harder you played. The colour is the kind of chord: gold is major, blue
 magenta diminished, green suspended. Hold ARP again to go back to notes.
 
 The C key is always home, whatever ROOT (KEYS page) is, so one fingering plays in every key. Each chord is
-placed so its notes move as little as they can from the last one's. The keys light for what goes well next: the
+the same notes every time you press its key, with its root where the key is. The keys light for what goes well next: the
 brightest is the first choice, and the names are on the right of the screen.
 
 | Control | With CHORDS on |
 |---|---|
 | White keys | A chord each. The same seven come round again across the keyboard, lower to the left and higher to the right |
 | D# | The next chord in the set's order. Hold it and it goes on by one every bar, on the loop's bar lines if one is playing |
-| C# | The one before |
+| C# | Back: undoes F#, G# and A#, or else goes to the chord before |
 | F# | Minor to major, or major to minor |
 | G# | A seventh |
 | A# | Suspended |
-| KNOB 1, COLOR | What each chord is made of: POWER, TRIADS, SUS 2, SUS 4, ADD 9, SIXTHS, SEVENTHS, SHELLS, NINTHS, ELEVENTHS, FOURTHS, FIFTHS |
-| KNOB 2, SPREAD | How wide the notes are set, close to open; past that, DROP 2, WIDE and LOW ROOT |
+| KNOB 1, COLOR | What each chord is made of: POWER, TRIADS, SUS 2, SUS 4, ADD 9, SIXTHS, SEVENTHS, SHELLS, NINTHS, ELEVENTHS, FOURTHS, FIFTHS, SLASH. SLASH is the chord a fifth up over the key's own bass: in C the F key is C/F, the C key G/C, the G key Dm/G. The bass stays lowest in every SPREAD, and F#, G# and A# change the chord over it |
+| KNOB 2, SPREAD | How the four notes are laid out, the same way on every key: CLOSE, 1ST INV, 2ND INV, DROP 2, DROP 3, OPEN (where it starts), WIDE, LOW ROOT. A chord you hold takes the new shape as you turn |
 | KNOB 3, STRUM | All at once, up to a slow roll |
 | KNOB 4, SET | Which seven chords the white keys play, and in what order they go |
 | HOME | The river, or the instrument's own picture, where the four knobs are the instrument's again. The chords stay on |
 
-F#, G# and A# change a chord either way: hold one while you press a white key, or press one while a chord is held
-(again to undo it).
+Every black key is a tap over the white key you hold: the chord changes and goes on sounding until you let go of the
+white key. Tap F#, G# or A# again to undo it, or C# to undo them all; C# goes back a chord once there is nothing to undo.
+You can also hold F#, G# or A# while you press a white key. With HOLD on, tap them over the chord it keeps.
 
 **The sets.** Each is seven chords and the order they're often played in, which the brightest key and D# follow.
 Play something else and the order goes on from wherever that is in it.

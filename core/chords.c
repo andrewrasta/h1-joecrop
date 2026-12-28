@@ -1,14 +1,16 @@
-/* h1 - CHORDS (hold ARP): a white key plays a whole chord of the key you are in (KEYS ROOT and SCALE), each led
- * from the one before so its notes move as little as they can. The C key is always home. The notes go to the
+/* h1 - CHORDS (hold ARP): a white key plays a whole chord of the key you are in (KEYS ROOT and SCALE), the same
+ * notes every time. The C key is always home. The notes go to the
  * engine as if they had been played, so ARP, HOLD, the loop, LAYERS and MIDI out have them as any others.
  *
- *   K1 COLOR   what is made of each: from bare fifths by triads, sevenths and elevenths to stacks of fourths
- *   K2 SPREAD  how wide the four notes are set; past the end, drop 2, wide, and the root doubled low
+ *   K1 COLOR   what is made of each: from bare fifths by triads, sevenths and elevenths to stacks of fourths,
+ *              and the chord a fifth up over the key's own bass (C/F)
+ *   K2 SPREAD  how the four notes are set: close, turned over, or opened out (place)
  *   K3 STRUM   how far apart they are struck, the lowest first
  *   K4 SET     which seven chords the white keys have (SETS below), and the order they are often played in
  *
- *   C# D#      back, and on, through the set's order; held, on again every bar
+ *   C# D#      back, and on, through the set's order; held, on again every bar. C# first undoes what F# G# A# did
  *   F# G# A#   held under a key, or struck over the chord held: minor or major, a seventh, suspended
+ *              All five are taps over a white key held (or a chord HOLD keeps): it has the chord until it is let go
  *
  * The picture is a river running down to a beach on the left. The chord's four notes are four strands, as far
  * apart as they really are; its kind is the colour of the screen; on the right is what would follow well, and
@@ -31,8 +33,8 @@
 #define NEV 12                   /* the chords the picture remembers */
 #define HELD 0xFFFFFFFFu
 
-enum { POWER, TRIAD, SUS2, SUS4, ADD9, SIXTH, SEVENTH, SHELL, NINTH, ELEVENTH, FOURTHS, FIFTHS, NCOLOR };
-enum { WIDTHS = 13, DROP2 = WIDTHS, WIDE, LOWROOT, NSPREAD };       /* SPREAD: so many widths, then these */
+enum { POWER, TRIAD, SUS2, SUS4, ADD9, SIXTH, SEVENTH, SHELL, NINTH, ELEVENTH, FOURTHS, FIFTHS, SLASH, NCOLOR };
+enum { CLOSE, INV1, INV2, DROP2, DROP3, OPEN, WIDE, LOWROOT, NSPREAD };
 enum { K_MAJOR, K_MINOR, K_DOM, K_DIM, K_SUS };
 static const uint8_t INK[5][3] = {{255, 206, 96}, {112, 176, 255}, {255, 122, 72}, {240, 104, 220}, {112, 238, 150}};
 /* how well one chord follows another in a major key, 0..9: common practice, by degree */
@@ -95,7 +97,7 @@ typedef struct Name { uint8_t letter, bass; int8_t acc, bass_acc; const char *qu
 #define NOBASS 255
 typedef struct ChEv {
     uint32_t t, off;             /* ms: struck, let go (HELD: not yet) */
-    uint8_t n[NV];               /* its notes as they are led and drawn: not yet moved by the key's octave, OCT or TRANSP */
+    uint8_t n[NV];               /* its notes as they are set and drawn: not yet moved by the key's octave, OCT or TRANSP */
     uint8_t deg, kind, vel, mod;
     int8_t grp;
     Name nm;
@@ -108,6 +110,7 @@ static struct {
     int8_t pos;                  /* where in the set's order, -1: before it */
     f32 beats, beat_was;         /* since C# or D# went down */
     int8_t key;                  /* the key down whose chord sounds, -1 */
+    int8_t go, go_grp;           /* C# or D# while it is down, -1; the octave it steps in */
     uint8_t latched;             /* the key is up and HOLD keeps it */
     uint8_t out[NV];             /* the notes sent, to be let go */
     uint8_t next[3];             /* what would follow well (as keys, 0..6), the best first; FREE: nothing, */
@@ -117,7 +120,7 @@ static struct {
     uint32_t n, crab_t;          /* chords so far; when it came */
     uint32_t rng;
     f32 bird_x, bird_air, step, crab_x, crab_legs;
-} C = {.k = {SEVENTH, 6, 25, 0}, .pos = -1, .key = -1, .rng = 0x5EA51DE1u, .bird_x = 40.0f, .crab_x = 22.0f};
+} C = {.k = {SEVENTH, OPEN, 25, 0}, .pos = -1, .key = -1, .go = -1, .rng = 0x5EA51DE1u, .bird_x = 40.0f, .crab_x = 22.0f};
 static ChEv ring[NEV];
 static uint32_t now;
 #define EVN(i) (&ring[(uint32_t)(i) % NEV])
@@ -144,18 +147,18 @@ static const Set *set_of(void)                   /* (KEYS SCALE counts for the f
 static const char *qual_of(int q, int col)
 {
     static const char *const N[6][NCOLOR] = {
-        {"5", "", "SUS2", "SUS4", "ADD9", "6", "MAJ7", "MAJ7", "MAJ9", "MAJ11", "4THS", "5THS"},
-        {"5", "m", "SUS2", "SUS4", "mADD9", "m6", "m7", "m7", "m9", "m11", "4THS", "5THS"},
-        {"5", "", "SUS2", "SUS4", "ADD9", "6", "7", "7", "9", "11", "4THS", "5THS"},
-        {"5-", "m-5", "SUS2", "SUS4", "m-5", "m7-5", "m7-5", "m7-5", "m9-5", "m11-5", "4THS", "5THS"},
-        {"5-", "DIM", "DIM7", "DIM7", "DIM", "DIM7", "DIM7", "DIM7", "DIM7", "DIM7", "4THS", "5THS"},
-        {"5+", "+", "SUS2", "SUS4", "+", "7+5", "7+5", "7+5", "7+9", "7+11", "4THS", "5THS"}};
+        {"5", "", "SUS2", "SUS4", "ADD9", "6", "MAJ7", "MAJ7", "MAJ9", "MAJ11", "4THS", "5THS", ""},
+        {"5", "m", "SUS2", "SUS4", "mADD9", "m6", "m7", "m7", "m9", "m11", "4THS", "5THS", ""},
+        {"5", "", "SUS2", "SUS4", "ADD9", "6", "7", "7", "9", "11", "4THS", "5THS", ""},
+        {"5-", "m-5", "SUS2", "SUS4", "m-5", "m7-5", "m7-5", "m7-5", "m9-5", "m11-5", "4THS", "5THS", ""},
+        {"5-", "DIM", "DIM7", "DIM7", "DIM", "DIM7", "DIM7", "DIM7", "DIM7", "DIM7", "4THS", "5THS", ""},
+        {"5+", "+", "SUS2", "SUS4", "+", "7+5", "7+5", "7+5", "7+9", "7+11", "4THS", "5THS", ""}};
     return N[q][col];
 }
 
 typedef struct Chord {
     int iv[NV], root;            /* its four notes over its root, and the root */
-    int fixed, pin;              /* set just so, going up; the first stays the lowest */
+    int pin;                     /* the first stays the lowest, however it is spread */
     int kind;
     Name nm;
 } Chord;
@@ -172,6 +175,33 @@ static void spell(int pc, int letter, uint8_t *l, int8_t *acc)
     *acc = (int8_t)a;
 }
 
+/* SLASH: the triad a fifth over the root, over the root (C over F), its third and fifth from the set's scale. F# G# A#
+ * go to the triad: minor or major, a seventh (for its fifth), its third suspended. Gives how far up it is. */
+static int slash(const Set *s, int r, int q, int mod, Chord *h)
+{
+    int up = TONE[q][1], third = q == M || q == H ? 4 : 3, fifth = 7, uq;
+#define IN(n) (s->scale >> ((r + up + (n)) % 12) & 1u)
+    if (s->scale && IN(0) && IN(-up + 12)) {
+        third = IN(4) ? 4 : 3;
+        fifth = !IN(7) && IN(6) ? 6 : 7;
+    }
+#undef IN
+    if (mod & MOD_FLIP) {
+        third = 7 - third;
+        fifth = 7;
+    }
+    if (mod & MOD_SUS)
+        fifth = 7;
+    uq = third == 4 ? (mod & MOD_SEVENTH ? D : M) : fifth == 6 ? H : m;
+    h->iv[0] = 0;
+    h->iv[1] = up;
+    h->iv[2] = up + (mod & MOD_SUS ? 5 : third);
+    h->iv[3] = up + (mod & MOD_SEVENTH ? 10 : fifth);
+    h->kind = mod & MOD_SUS ? K_SUS : uq == D ? K_DOM : uq == H ? K_DIM : uq == m ? K_MINOR : K_MAJOR;
+    h->nm.qual = qual_of(uq, mod & MOD_SUS ? SUS4 : mod & MOD_SEVENTH ? SEVENTH : TRIAD);
+    return up;
+}
+
 /* a key's chord, in COLOR, with what F# G# A# do to it */
 static void make(int deg, int mod, Chord *h)
 {
@@ -180,9 +210,17 @@ static void make(int deg, int mod, Chord *h)
     static const uint8_t MAJ[12] = {0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6}, MIN[12] = {0, 0, 1, 2, 2, 3, 3, 4, 4, 5, 6, 6};
     static const uint8_t UP[12] = {0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6};
     const Set *s = set_of();
-    int col = C.k[0], q = s->ch[deg] & 15, r = s->ch[deg] >> 4, root = st.keys[0] % 12, was = q, bass = IS_WALK(s) ? WALK[deg] : 0;
+    int col = C.k[0], q = s->ch[deg] & 15, r = s->ch[deg] >> 4, root = st.keys[0] % 12, was = q, bass = IS_WALK(s) ? WALK[deg] : 0, over = 0;
     int strict, up, key, i, *iv = h->iv, named = (root + opt[OPT_TRANS]) % 12;       /* (it is called what is heard: PLAY's TRANSP) */
     const uint8_t *t;
+    if (col == SLASH) {                          /* (a chord with no fifth to stand one on, or with a bass of its own: not) */
+        if (q == O || q == A || IS_WALK(s))
+            col = IS_WALK(s) ? TRIAD : SEVENTH;
+        else {
+            over = slash(s, r, q, mod, h);
+            mod = 0;
+        }
+    }
     if (mod & MOD_FLIP)
         q = q == m ? D : m;
     if (mod & MOD_SEVENTH) {
@@ -203,42 +241,42 @@ static void make(int deg, int mod, Chord *h)
     if (col == SUS4 && !HAS(5) && HAS(2)) col = SUS2;
     else if (col == SUS2 && !HAS(2)) col = SUS4;
     if (bass && (col == POWER || col >= FOURTHS)) col = TRIAD;
-    h->root = root + r;
-    h->fixed = col == POWER || col >= FOURTHS;
-    h->pin = IS_WALK(s) || C.k[1] == WIDE || C.k[1] == LOWROOT;
-    iv[0] = 0; iv[1] = t[0]; iv[2] = t[1]; iv[3] = 0;        /* (a triad: the root twice) */
-    switch (col) {
-    case POWER: iv[1] = t[1]; iv[2] = 12; iv[3] = 12 + t[1]; break;
-    case SUS2: iv[1] = 2; iv[2] = 7; break;
-    case SUS4: iv[1] = 5; iv[2] = 7; break;
-    case ADD9: iv[3] = t[4]; break;
-    case SIXTH: iv[3] = t[2]; break;
-    case SEVENTH: iv[3] = t[3]; break;
-    case SHELL: iv[2] = t[3]; break;
-    case NINTH: iv[2] = t[4]; iv[3] = t[3]; break;           /* (in the fifth's place) */
-    case ELEVENTH:
-        iv[1] = q == D ? t[4] : q == H ? t[1] : t[0];
-        iv[2] = t[3]; iv[3] = t[5];
-        break;
-    case FOURTHS: case FIFTHS:                   /* kept in the scale: where a perfect one isn't, the next one is */
-        up = col == FOURTHS ? 5 : 7;
-        for (i = 1; i < NV; i++) {
-            int n = iv[i - 1] + up, o = iv[i - 1] + 6;
-            iv[i] = strict && !IN(n) && IN(o) ? o : n;
+    h->root = (root > 6 ? root - 12 : root) + r;
+    h->pin = IS_WALK(s) || over;
+    if (!over) {
+        iv[0] = 0; iv[1] = t[0]; iv[2] = t[1]; iv[3] = 12;       /* (a triad: the root twice) */
+        switch (col) {
+        case POWER: iv[1] = t[1]; iv[2] = 12; iv[3] = 12 + t[1]; break;
+        case SUS2: iv[1] = 2; iv[2] = 7; break;
+        case SUS4: iv[1] = 5; iv[2] = 7; break;
+        case ADD9: iv[3] = t[4]; break;
+        case SIXTH: iv[3] = t[2]; break;
+        case SEVENTH: iv[3] = t[3]; break;
+        case SHELL: iv[2] = t[3]; iv[3] = t[0] + 12; break;
+        case NINTH: iv[2] = t[4]; iv[3] = t[3]; break;           /* (in the fifth's place) */
+        case ELEVENTH:
+            iv[1] = q == D ? t[4] : q == H ? t[1] : t[0];
+            iv[2] = t[3]; iv[3] = t[5];
+            break;
+        case FOURTHS: case FIFTHS:                   /* kept in the scale: where a perfect one isn't, the next one is */
+            up = col == FOURTHS ? 5 : 7;
+            for (i = 1; i < NV; i++) {
+                int n = iv[i - 1] + up, o = iv[i - 1] + 6;
+                iv[i] = strict && !IN(n) && IN(o) ? o : n;
+            }
+            break;
+        default: break;
         }
-        break;
-    default: break;
+        if (bass) {
+            int top = iv[3] % 12 && iv[3] % 12 != bass && col != SHELL ? iv[3] : iv[2] % 12 != bass ? iv[2] : t[1];
+            iv[3] = top; iv[2] = iv[1]; iv[1] = bass == 11 ? 12 : 0; iv[0] = bass - 12;
+        }
+        h->kind = col == SUS2 || col == SUS4 || col >= FOURTHS ? K_SUS : q == H || q == O ? K_DIM : q == m ? K_MINOR :
+                  q == A || (q == D && col >= SEVENTH) ? K_DOM : K_MAJOR;
+        if (bass && h->kind == K_MAJOR)
+            h->kind = bass == 10 ? K_DOM : bass == 9 ? K_MINOR : bass == 8 ? K_DIM : K_MAJOR;
+        h->nm.qual = qual_of(q, col);
     }
-    if (bass) {
-        int top = iv[3] && iv[3] % 12 != bass ? iv[3] : iv[2];
-        iv[3] = top; iv[2] = iv[1]; iv[1] = 0; iv[0] = bass;
-    } else if (C.k[1] == LOWROOT && !h->fixed && iv[3] && iv[2] == t[1])
-        iv[2] = 0;                               /* the root twice, for the fifth */
-    h->kind = col == SUS2 || col == SUS4 || col >= FOURTHS ? K_SUS : q == H || q == O ? K_DIM : q == m ? K_MINOR :
-              q == A || (q == D && col >= SEVENTH) ? K_DOM : K_MAJOR;
-    if (bass && h->kind == K_MAJOR)
-        h->kind = bass == 10 ? K_DOM : bass == 9 ? K_MINOR : bass == 8 ? K_DIM : K_MAJOR;
-    h->nm.qual = qual_of(q, col);
     key = ((s->ch[0] & 15) == m ? MIN : MAJ)[named];
     i = UP[r];
     if (q == O && (r == 1 || r == 3)) i--;       /* (going up: C# between C and D) */
@@ -248,58 +286,95 @@ static void make(int deg, int mod, Chord *h)
     h->nm.bass_acc = 0;
     if (bass)
         spell((named + bass) % 12, (key + UP[bass]) % 7, &h->nm.bass, &h->nm.bass_acc);
+    if (over) {                                  /* (the root is the bass, the letter the chord's a fifth up) */
+        h->nm.bass = h->nm.letter;
+        h->nm.bass_acc = h->nm.acc;
+        spell((named + r + over) % 12, (key + i + 4) % 7, &h->nm.letter, &h->nm.acc);
+    }
 #undef HAS
 #undef IN
 }
 
-/* the chord's notes set as near as can be to the last one's, and as SPREAD asks */
-static void lead(const Chord *h, const uint8_t *from, uint8_t *to)
+/* The chord's notes, the lowest first, as SPREAD sets them: the root where its key is (the C key's the C below the
+ * middle one, or ROOT nearest it), so a key's chord is the same notes whatever was played before it. */
+static int above(const int *n, int skip, int v)  /* v, an octave or more up: the first place no other note is in */
 {
-    const int *iv = h->iv;
-    int p[NV], n[NV], best = 1 << 30, o, i, spread = C.k[1], want = 9 + spread * 22 / (WIDTHS - 1), root = h->root;
-    for (p[0] = 0; p[0] < NV; p[0]++)
-        for (p[1] = 0; p[1] < NV; p[1]++)
-            for (p[2] = 0; p[2] < NV; p[2]++) {
-                p[3] = 6 - p[0] - p[1] - p[2];
-                if (p[0] == p[1] || p[0] == p[2] || p[1] == p[2] || (h->fixed && (p[0] != 0 || p[1] != 1 || p[2] != 2)))
-                    continue;
-                for (o = 0; o < 16; o++) {       /* each in the first place over the one under it, or an octave on */
-                    int cost, sum;
-                    n[0] = 43 + (root + iv[p[0]] - 43 + 120) % 12 + 12 * (o & 1);
-                    if (h->fixed && o > 1)
-                        break;
-                    for (i = 1; i < NV; i++)
-                        n[i] = h->fixed ? n[0] + iv[i]
-                                        : n[i - 1] + 2 + (root + iv[p[i]] - n[i - 1] - 2 + 240) % 12 + 12 * (o >> i & 1);
-                    if (n[3] > 82)
-                        continue;
-                    sum = n[0] + n[1] + n[2] + n[3];
-                    cost = 2 * (sum > 246 ? sum - 246 : 246 - sum);
-                    if (!h->fixed) {
-                        if (spread < WIDTHS)
-                            cost += 5 * (n[3] - n[0] > want ? n[3] - n[0] - want : want - n[3] + n[0]);
-                        else if (spread == DROP2 && !(n[0] + 12 > n[2] && n[0] + 12 < n[3] && n[3] - n[1] <= 12))
-                            cost += 1000;        /* (four close together, the second from the top an octave down) */
-                        else if (spread == WIDE && (n[1] - n[0] < 10 || n[3] - n[0] < 22))
-                            cost += 1000;
-                        else if (spread == LOWROOT)
-                            cost += 8 * imax(0, n[0] - 50) + (n[1] - n[0] < 7 ? 60 : 0);
-                        if (n[1] - n[0] < 5 && n[0] < 52)
-                            cost += 12;          /* (low and close is mud) */
-                    }
-                    if (h->pin && iv[p[0]] != iv[0])
-                        cost += 2000;
-                    if (!from)
-                        cost += iv[p[0]] % 12 ? 40 : 0;      /* the first one stands on its root */
-                    for (i = 0; from && i < NV; i++)
-                        cost += 4 * (n[i] > from[i] ? n[i] - from[i] : from[i] - n[i]);
-                    if (cost < best) {
-                        best = cost;
-                        for (i = 0; i < NV; i++)
-                            to[i] = (uint8_t)n[i];
-                    }
-                }
+    int i;
+    do {
+        v += 12;
+        for (i = 0; i < NV && (i == skip || n[i] != v); i++)
+            ;
+    } while (i < NV);
+    return v;
+}
+static int below(const int *n, int skip, int v)
+{
+    int i;
+    do {
+        v -= 12;
+        for (i = 0; i < NV && (i == skip || n[i] != v); i++)
+            ;
+    } while (i < NV);
+    return v;
+}
+static void sort(int *n)
+{
+    int i, j, v;
+    for (i = 1; i < NV; i++)
+        for (v = n[i], j = i; j > 0; j--) {
+            if (n[j - 1] <= v)
+                break;
+            n[j] = n[j - 1];
+            n[j - 1] = v;
+        }
+}
+static void place(const Chord *h, uint8_t *to)
+{
+    int n[NV], i, k, bass, spread = C.k[1];
+    for (i = 0; i < NV; i++)
+        n[i] = h->iv[i];
+    sort(n);
+    bass = n[0];
+    if (h->pin)
+        n[0] -= 60;                              /* (out of the others' way until they are set) */
+    switch (spread) {
+    case INV1: case INV2:
+        for (k = spread == INV1 ? 1 : 2; k; k--) {
+            if (h->pin)                          /* (over its own bass: the three above it turned over) */
+                n[4 - k] = below(n, 4 - k, n[4 - k]);
+            else {
+                int twice = n[3] - n[0] == 12;   /* (a triad: the lowest is the one there are two of) */
+                n[0] = twice ? n[1] + 12 : above(n, 0, n[0]);
+                while (n[0] < n[3])
+                    n[0] = above(n, 0, n[0]);
+                sort(n);
             }
+        }
+        break;
+    case DROP2: n[2] = below(n, 2, n[2]); break;
+    case DROP3: n[1] = below(n, 1, n[1]); break;
+    case OPEN: n[1] = above(n, 1, n[1]); break;
+    case WIDE:
+        if (n[1] + 12 == n[3]) {                 /* (the same note twice: the root, and those three an octave up) */
+            n[1] += 12; n[2] += 12; n[3] += 12;
+        } else {
+            n[3] += 12;
+            n[1] = above(n, 1, n[1]);
+        }
+        break;
+    case LOWROOT: n[0] -= 12; bass -= 12; break;
+    default: break;
+    }
+    sort(n);
+    for (i = 0; i < NV - 1; i++)
+        if (n[i + 1] == n[i] + 1 && n[i + 1] <= 0) {             /* (a semitone that low is mud) */
+            n[i + 1] = above(n, i + 1, n[i + 1]);
+            sort(n);
+        }
+    while (h->pin && n[0] < bass && n[0] + 12 <= n[1] - 2)       /* its bass goes back under the rest, near them */
+        n[0] += 12;
+    for (i = 0; i < NV; i++)
+        to[i] = (uint8_t)(48 + h->root + n[i]);
 }
 
 static int hold_on(void) { return st.keys[3] == 1 || (st.keys[3] == 2 && st.ip[st.inst].arp[0]); }
@@ -314,8 +389,10 @@ static void let_go(int key_too)                  /* the notes sent, taken back *
     if (key_too && C.n && EVN(C.n - 1)->off == HELD)
         EVN(C.n - 1)->off = now;
     C.key = -1;
-    if (key_too)
+    if (key_too) {
         C.latched = 0;
+        C.go = -1;
+    }
 }
 void chords_stop(void)
 {
@@ -335,14 +412,14 @@ static void unpack(void)
 {
     int a = st.ip[0].mix[1] - 1, b = st.ip[0].mix[2] - 1, c = st.ip[1].mix[1] - 1;
     C.k[0] = (uint8_t)(a >= 0 && (a & 15) < NCOLOR ? a & 15 : SEVENTH);
-    C.k[1] = (uint8_t)(a >= 0 ? a >> 4 : 6);
+    C.k[1] = (uint8_t)(a >= 0 && a >> 4 < NSPREAD ? a >> 4 : OPEN);
     C.k[2] = (uint8_t)(b >= 0 && b <= 100 ? b : 25);
     C.k[3] = (uint8_t)(c >= 0 && c < NSET ? c : 0);
 }
 void chords_init(void)
 {
     C.on = C.hide = C.latched = C.crab = 0;
-    C.key = -1;
+    C.key = C.go = -1;
     C.pos = -1;
     C.alt = 0;
     C.n = 0;
@@ -363,7 +440,11 @@ void chords_move(void)
     }
 }
 
-static f32 note_y(const ChEv *e, int v) { return 122.0f - ((f32)e->n[v] - 61.0f) * SEMI - 7.0f * (f32)e->grp; }
+static f32 note_at(const uint8_t *n, int v)      /* (one too high or too low for the screen is moved in whole) */
+{
+    return 122.0f - (f32)(n[v] - 61 - imax(n[NV - 1] - 82, 0) + imax(43 - n[0], 0)) * SEMI;
+}
+static f32 note_y(const ChEv *e, int v) { return note_at(e->n, v) - 7.0f * (f32)e->grp; }
 static f32 strand_y(const ChEv *e, int v, f32 age) { return lerpf(e->from[v], note_y(e, v), smooth01(age / 0.5f)); }
 
 static int order_n(const char *o) { int n = 0; while (o[n]) n++; return n; }
@@ -394,7 +475,7 @@ static void suggest(void)
             make(b, 0, &h);
             C.nn[k] = h.nm;
             if (k == 0 && C.n)
-                lead(&h, EVN(C.n - 1)->n, C.to);
+                place(&h, C.to);
         }
     }
 }
@@ -402,19 +483,14 @@ static void suggest(void)
 static void strike(int key, int deg, int grp, int vel, int mod)
 {
     ChEv *e = EVN(C.n), *was = C.n ? EVN(C.n - 1) : 0;
-    uint8_t from[NV];
     Chord h;
     int v, shift;
-    if (was) {
-        for (v = 0; v < NV; v++)
-            from[v] = was->n[v];
-        if (C.key >= 0 || C.latched || now - was->off < 60u)
-            was->off = now;                      /* (straight on: the strands run through) */
-    }
+    if (was && (C.key >= 0 || C.latched || now - was->off < 60u))
+        was->off = now;                          /* (straight on: the strands run through) */
     let_go(0);
     C.latched = 0;
     make(deg, mod, &h);
-    lead(&h, was ? from : 0, e->n);
+    place(&h, e->n);
     e->kind = (uint8_t)h.kind;
     e->nm = h.nm;
     e->t = now;
@@ -444,10 +520,10 @@ static void strike(int key, int deg, int grp, int vel, int mod)
         }
     }
 }
-static void again(int mod)                       /* the chord held, there and then, as it is now */
+static void again(int key, int mod)              /* the chord held, there and then, as it is now */
 {
     const ChEv *e = EVN(C.n - 1);
-    strike(C.key, e->deg, e->grp, e->vel, mod);
+    strike(C.key >= 0 ? C.key : key, e->deg, e->grp, e->vel, mod);
 }
 
 /* C# and D#: one back or on in the set's order. Without one, D# takes what follows best, C# the last but one. */
@@ -463,21 +539,28 @@ static void step_key(int key, int vel)
         deg = C.next[0];
     else if (C.n > 1)
         deg = EVN(C.n - 2)->deg;
-    strike(key, deg, key > 19, vel, C.alt);
+    strike(C.key >= 0 && !stepping(C.key) ? C.key : key, deg, C.go_grp, vel, C.alt);       /* (a white key held keeps it) */
 }
 
 void chords_key(int key, int down, int vel)
 {
-    int w, note = (key + 5) % 12, mod = note == 6 ? MOD_FLIP : note == 8 ? MOD_SEVENTH : note == 10 ? MOD_SUS : 0;
+    int w, held = C.n && (C.key >= 0 || C.latched), note = (key + 5) % 12, mod = note == 6 ? MOD_FLIP : note == 8 ? MOD_SEVENTH : note == 10 ? MOD_SUS : 0;
     if (mod) {
         C.alt = (uint8_t)(down ? C.alt | mod : C.alt & ~mod);
-        if (down && C.key >= 0)
-            again(EVN(C.n - 1)->mod ^ mod);      /* (struck again, it is taken back) */
-        return;
+        if (down && held)
+            again(key, EVN(C.n - 1)->mod ^ mod); /* (struck again, it is taken back) */
+        if (down)
+            return;
     }
     if (!down) {
+        if (key == C.go)
+            C.go = -1;
         if (key != C.key)
             return;
+        if (C.go >= 0) {                         /* (C# or D# still down has it now) */
+            C.key = C.go;
+            return;
+        }
         if (hold_on()) {
             let_go(0);
             C.latched = 1;
@@ -485,7 +568,13 @@ void chords_key(int key, int down, int vel)
             let_go(1);
         return;
     }
+    if (stepping(key) < 0 && held && EVN(C.n - 1)->mod) {
+        again(key, 0);                           /* back: as it was before F# G# A# */
+        return;
+    }
     if (stepping(key)) {
+        C.go = (int8_t)key;
+        C.go_grp = (int8_t)(held && (C.latched || !stepping(C.key)) ? EVN(C.n - 1)->grp : key > 19);
         C.beats = 0.0f;
         C.beat_was = eng_beat();
         step_key(key, vel);
@@ -501,6 +590,7 @@ void chords_key(int key, int down, int vel)
                 C.pos = (int8_t)((C.pos + i) % n);
                 break;
             }
+        C.go = -1;
         strike(key, deg, w < 4 ? -1 : w < 11 ? 0 : 1, vel, C.alt);
     }
 }
@@ -510,7 +600,7 @@ void chords_beat(f32 beat)            /* (the sequencer going, on its bar lines)
 {
     f32 d = fractf(beat - C.beat_was + 1.0f), bar = (f32)seq_bar_ticks() * (1.0f / 96.0f), left, at, beats;
     C.beat_was = beat;
-    if (C.key < 0 || !stepping(C.key) || d > 0.5f)           /* (more than half: it was set back) */
+    if (C.key < 0 || C.go < 0 || d > 0.5f)  /* (more than half: it was set back) */
         return;
     C.beats += d;
     left = bar - C.beats;
@@ -525,7 +615,7 @@ void chords_beat(f32 beat)            /* (the sequencer going, on its bar lines)
     if (left < 60.0f) {                          /* (a frame or two before: the engine strikes it on the beat) */
         C.beats = -beats;
         ahead = (int)maxf(left, 0.0f);
-        step_key(C.key, EVN(C.n - 1)->vel);
+        step_key(C.go, EVN(C.n - 1)->vel);
         ahead = 0;
     }
 }
@@ -559,13 +649,14 @@ void chords_reset(void)
 static const uint8_t KMAX[4] = {NCOLOR - 1, NSPREAD - 1, 100, NSET - 1};
 const char *chords_knob(int i, int *v, int *max, const char **text)
 {
-    static const char *const N[4] = {"COLOR", "SPREAD", "STRUM", "SET"}, *const SP[3] = {"DROP 2", "WIDE", "LOW ROOT"};
+    static const char *const N[4] = {"COLOR", "SPREAD", "STRUM", "SET"}, *const SP[NSPREAD] = {"CLOSE", "1ST INV", "2ND INV", "DROP 2",
+                             "DROP 3", "OPEN", "WIDE", "LOW ROOT"};
     static const char *const Z[NCOLOR] = {"POWER", "TRIADS", "SUS 2", "SUS 4", "ADD 9", "SIXTHS", "SEVENTHS", "SHELLS", "NINTHS",
-                                          "ELEVENTHS", "FOURTHS", "FIFTHS"};
+                                          "ELEVENTHS", "FOURTHS", "FIFTHS", "SLASH"};
     i &= 3;
     *v = C.k[i];
     *max = KMAX[i];
-    *text = i == 0 ? Z[C.k[0]] : i == 3 ? set_of()->name : i == 1 && C.k[1] >= WIDTHS ? SP[C.k[1] - WIDTHS] : 0;
+    *text = i == 0 ? Z[C.k[0]] : i == 3 ? set_of()->name : i == 1 ? SP[C.k[1]] : 0;
     return N[i];
 }
 void chords_turn(int i, int v)
@@ -578,8 +669,8 @@ void chords_turn(int i, int v)
     chords_pack();
     if (i == 3)
         C.pos = -1;                              /* (the chord held goes on; the next is the new set's) */
-    if (i == 0 && C.key >= 0)
-        again(EVN(C.n - 1)->mod);                /* the chord in hand takes its new colour there and then */
+    if (i < 2 && C.key >= 0)
+        again(C.key, EVN(C.n - 1)->mod);                /* the chord in hand takes its new colour or shape there and then */
     else
         suggest();
 }
@@ -598,6 +689,8 @@ uint32_t chords_leds(int lit)
         m |= 1u << 10 | 1u << 22;                /* D#: on from here */
     if (C.key >= 0)
         m = lit ? m | 1u << C.key : m & ~(1u << C.key);
+    if (C.go >= 0)
+        m = lit ? m | 1u << C.go : m & ~(1u << C.go);
     return m;
 }
 
@@ -937,7 +1030,7 @@ static void words(int still)
     }
     name(&e->nm, 120.0f, still ? 90.0f : 14.0f - 3.0f * exp2fx(-minf(a, 9.0f) * 7.0f), still ? 44.0f : 28.0f, still ? 4.4f : 3.0f, 1.0f, 1);
     open = still ? 1.0f : smooth01((a - 0.25f) / 0.4f);
-    mid = still ? 170.0f : 122.0f - (0.5f * ((f32)C.to[0] + (f32)C.to[3]) - 61.0f) * SEMI;
+    mid = still ? 170.0f : 0.5f * (note_at(C.to, 0) + note_at(C.to, 3));
     for (i = 0; i < 3; i++) {
         f32 size = i ? 10.0f : 14.0f;
         if (C.next[i] == FREE)
@@ -996,7 +1089,7 @@ static void strands(void)
         const ChEv *c = EVN(C.n - 1);
         f32 lv = sound(c, now), a0 = minf(secs(c->t), 20.0f), open = smooth01((a0 - 0.25f) / 0.4f), hit = 0.45f + 0.55f * (f32)c->vel / 127.0f;
         for (v = 0; v < NV; v++) {
-            f32 a = a0 - 0.0008f * (f32)(v * C.k[2]), pop = a > 0.0f ? exp2fx(-a * 5.0f) : 0.0f, y = strand_y(c, v, a0) + drift, y1 = 122.0f - ((f32)C.to[v] - 61.0f) * SEMI, px, py;
+            f32 a = a0 - 0.0008f * (f32)(v * C.k[2]), pop = a > 0.0f ? exp2fx(-a * 5.0f) : 0.0f, y = strand_y(c, v, a0) + drift, y1 = note_at(C.to, v), px, py;
             if (lv > 0.03f) {
                 g_glow(NOWX, y, 13.0f + 9.0f * pop * hit, (0.3f + 0.4f * pop) * lv);
                 g_disc(NOWX, y, (3.6f + 2.6f * pop * hit) * sat(lv * 1.5f), 1.0f);

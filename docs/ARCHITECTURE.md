@@ -292,7 +292,8 @@ nothing after the queue knows about chords, with two exceptions.
   to the 1/16 nearest it, half a chord one way and half the other. Its note-offs keep clear of notes that moved.
 
 A set is seven chords, a byte each (root and kind), and an order (`SETS`). `make` gives a chord's four notes over its root
-and its name, `lead` tries every way to stack them and takes the one nearest the last chord and SPREAD. The order
+and its name, `place` lays them out as SPREAD says, from nothing but the chord and SPREAD: a key gives the same notes
+whatever came before it, and no two SPREADs give a chord the same notes. The order
 of `SETS` is saved (SET is an index): add new ones at the end.
 
 COLOR, SPREAD, STRUM and SET are kept in `mix[1]` and `mix[2]` of the first instrument and `mix[1]` of the second, bytes
