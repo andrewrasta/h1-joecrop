@@ -8,8 +8,12 @@ river that breaks on a beach. The keys light for what goes well next.
   the order they are often played in. C# and D# go back and on through it, D# held goes on every bar, on the loop's
   bar lines. F#, G# and A# alter a chord: minor or major, a seventh, suspended.
 - A take keeps a chord together: it snaps as one, its strum as it was played. In STEP it goes in one step.
-- The four knobs are saved with the settings and in the slots. States and loops from 0.5.0 load as they were.
-- It does not fit the FM-1 yet: it needs more RAM than 0.5.0 leaves free.
+- The four knobs are saved with the settings and in the slots.
+
+**ORBIT and HAUNT are gone**, to make room for CHORDS: fourteen instruments. Nothing saved by an earlier version
+loads: h1 starts as new after the update, the loop empty, and a slot stored before it loads as an empty one.
+
+**tools/h1_loop_mid.py** names the instruments right: it counted eight algorithms to each, not nine.
 
 **ARP** opens its page as it comes up, now that it has a hold.
 

@@ -53,7 +53,7 @@ static int ons(int lay, uint32_t *first, uint32_t *last)
     }
     return (int)c;
 }
-enum { COZY, ORBIT, KOI, HAUNT, TIDE, PIP, BONK };
+enum { COZY, KOI, TIDE, PIP, BONK };
 
 int main(void)
 {

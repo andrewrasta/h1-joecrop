@@ -27,7 +27,7 @@ of the [latest release](https://github.com/Robert-K/h1/releases/latest) and foll
 - **USB recording:** always at full level. MASTER only sets the speaker and headphones.
 - **Octaves:** three each way, and notes you hold move with the octave.
 
-Custom firmware for the M-VAVE FM-1. Sixteen instruments with dynamic visuals. Eight algorithms 
+Custom firmware for the M-VAVE FM-1. Fourteen instruments with dynamic visuals. Eight algorithms 
 and four live knobs, plus a loop recorder, a step sequencer, an arpeggiator and a metronome. 
 Works on both the original flash chip and the newer UC25HQ80. Uses fm1-base.
 
@@ -41,7 +41,7 @@ FM-1's TRS jack is an input. See [USB audio and MIDI](#usb-audio-and-midi).
 [Install](#install) below takes about two minutes from a terminal.
 
 <p>
-<img src="docs/img/cozy.webp" width="104" alt="COZY"> <img src="docs/img/orbit.webp" width="104" alt="ORBIT"> <img src="docs/img/koi.webp" width="104" alt="KOI"> <img src="docs/img/haunt.webp" width="104" alt="HAUNT"> <img src="docs/img/tide.webp" width="104" alt="TIDE">
+<img src="docs/img/cozy.webp" width="104" alt="COZY"> <img src="docs/img/koi.webp" width="104" alt="KOI"> <img src="docs/img/tide.webp" width="104" alt="TIDE">
 <img src="docs/img/pip.webp" width="104" alt="PIP"> <img src="docs/img/bonk.webp" width="104" alt="BONK"> <img src="docs/img/urchin.webp" width="104" alt="URCHIN"> <img src="docs/img/twang.webp" width="104" alt="TWANG"> <img src="docs/img/lava.webp" width="104" alt="LAVA">
 <img src="docs/img/knot.webp" width="104" alt="KNOT"> <img src="docs/img/ink.webp" width="104" alt="INK"> <img src="docs/img/bard.webp" width="104" alt="BARD"> <img src="docs/img/turbo.webp" width="104" alt="TURBO"> <img src="docs/img/tilt.webp" width="104" alt="TILT">
 <img src="docs/img/plunk.webp" width="104" alt="PLUNK">
@@ -53,9 +53,7 @@ knobs and algorithms, the settings pages, loop and step recording, and FAQs.
 | | Sound | Knobs |
 |---|---|---|
 | **COZY** | lo-fi keys | DUST, WOW, MUFFLE, SWAY |
-| **ORBIT** | space synths | SWEEP, SPIN, SHIMMER, GRAVITY |
 | **KOI** | struck metal and wood: handpan, kalimba, marimba | MALLET, RIPPLE, LINGER, SINK |
-| **HAUNT** | spooky ambient | FOG, DREAD, SHIVER, DEPTH |
 | **TIDE** | analog pad | GLOW, HALO, DRIFT, SURGE |
 | **PIP** | chiptune | SHAPE, WOBBLE, ZAP, CRUNCH |
 | **BONK** | drum kit, a drum on every note of the octave | TUNE, DECAY, PUNCH, DIRT |

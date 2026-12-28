@@ -356,23 +356,10 @@ static void part_state(int rounds)
             for (i = 5; i < size; i++) odd[1 + i] = (uint8_t)rnd();          /* all of it */
         else
             for (k = 0; k < 40; k++) odd[1 + 5 + below((int)size - 5)] = (uint8_t)rnd();   /* a few bytes */
-        if (n % 5 == 4) {                                    /* the state before LAYERS: version 4, 664 bytes */
-            odd[1 + 4] = 4;
-            if (h1_state_load(odd + 1, 664u) != 0 || !h1_layers())
-                die("a version 4 state was refused, or came back with LAYERS off", n, h1_layers(), 0, 0);
-        } else if (n % 5 == 2) {                             /* the one before a step's eight notes and each algorithm's
-                                                              * knobs: version 5, 920 bytes */
-            odd[1 + 4] = 5;
-            if (h1_state_load(odd + 1, 920u) != 0)
-                die("a version 5 state was refused", n, 0, 0, 0);
-        } else if (n % 5 == 1) {                             /* the one of fourteen instruments: version 6, 1880 bytes */
-            odd[1 + 4] = 6;
-            if (h1_state_load(odd + 1, 1880u) != 0 || !h1_layers())
-                die("a version 6 state was refused, or came back with LAYERS off", n, 0, 0, 0);
-        } else if (n % 5 == 3) {                             /* and that with velocities and layers: version 8, 3160 bytes */
-            odd[1 + 4] = 8;
-            if (h1_state_load(odd + 1, 3160u) != 0)
-                die("a version 8 state was refused", n, 0, 0, 0);
+        if (n % 5 == 4) {                                    /* another version, whatever is in it */
+            odd[1 + 4] = (uint8_t)(9u - (uint32_t)below(9));
+            if (h1_state_load(odd + 1, size) == 0)
+                die("a state of another version was taken", n, 0, 0, 0);
         } else if (h1_state_load(odd + 1, size) != 0)
             die("a state with the right magic and version was refused", n, 0, 0, 0);
         if (n % 2 == 0) {                                    /* and a saved loop: any bytes after its head, from an
@@ -383,7 +370,7 @@ static void part_state(int rounds)
                 ln = H1_LOOP_MAX + 4u;
             for (j = 0; j < ln; j++)
                 lp[3 + j] = (uint8_t)rnd();
-            lp[3] = 'H'; lp[4] = '1'; lp[5] = 'L'; lp[6] = 'P'; lp[7] = 1;
+            lp[3] = 'H'; lp[4] = '1'; lp[5] = 'L'; lp[6] = 'P'; lp[7] = 3;
             if (below(4)) {                                  /* a count that fits, a length in range (mostly) */
                 uint32_t ne = (ln - 12u) / 8u, len = 24u + (uint32_t)below(3840 - 24 + 1);
                 lp[9] = (uint8_t)ne; lp[10] = (uint8_t)(ne >> 8);

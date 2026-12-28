@@ -16,17 +16,15 @@ Voice voices[NVOICE];
 int16_t ks_line[NVOICE][2][KS_LEN] H1_POOL;
 uint32_t eng_rng = 0x2F6E2B1u;
 
-const InstDef *const insts[NINST] = {&inst_cozy, &inst_orbit, &inst_koi, &inst_haunt, &inst_tide,
-                                     &inst_pip, &inst_bonk, &inst_urchin, &inst_twang, &inst_lava,
-                                     &inst_knot, &inst_ink, &inst_bard, &inst_turbo, &inst_tilt, &inst_plunk};
+const InstDef *const insts[NINST] = {&inst_cozy, &inst_koi, &inst_tide, &inst_pip, &inst_bonk,
+                                     &inst_urchin, &inst_twang, &inst_lava, &inst_knot, &inst_ink,
+                                     &inst_bard, &inst_turbo, &inst_tilt, &inst_plunk};
 
 /* Each algorithm against the rest, so that turning the encoder through the instruments is not a ride on
  * the volume: measured on the same phrase played on every one of them (the order is insts[]'s). */
 static const f32 algo_gain[NINST][NALGO] = {           /* (0: an algorithm the instrument does not have) */
     /* COZY   */ {1.334f, 1.413f, 1.000f, 0.794f, 1.334f, 1.189f, 1.334f, 1.334f, 0.000f},
-    /* ORBIT  */ {1.122f, 0.794f, 0.794f, 0.794f, 0.794f, 0.668f, 0.668f, 0.750f, 0.000f},
     /* KOI    */ {1.000f, 1.000f, 1.189f, 1.189f, 1.122f, 1.000f, 0.750f, 1.259f, 0.000f},
-    /* HAUNT  */ {0.794f, 0.841f, 0.750f, 1.679f, 0.668f, 1.413f, 1.000f, 1.000f, 0.000f},
     /* TIDE   */ {1.000f, 1.000f, 1.334f, 1.259f, 0.891f, 1.334f, 1.259f, 0.841f, 0.000f},
     /* PIP    */ {0.841f, 1.000f, 1.000f, 1.000f, 0.841f, 1.585f, 1.000f, 1.000f, 0.000f},
     /* BONK   */ {0.794f, 1.000f, 1.000f, 1.000f, 0.668f, 0.794f, 0.708f, 1.000f, 0.000f},
@@ -851,12 +849,10 @@ static const uint8_t CUES[] = {
     CW_SQR, 84, 84, 6, 0x99, CW_SQR, 88, 88, 32, 0x90, CW_END,
     CW_SQR, 69, 76, 28, 0x66, CW_SQR, 76, 69, 28, 0x66, CW_SQR, 69, 76, 28, 0x66,                /* TURBO: the siren */
     CW_SQR, 76, 69, 28, 0x66, CW_SQR, 69, 76, 28, 0x64, CW_SQR, 76, 69, 44, 0x40, CW_END,
-    CW_SIN | CW_VIB, 86, 74, 60, 0x4B, CW_SIN | CW_VIB, 74, 93, 130, 0xB0, CW_END,               /* ORBIT: the answer */
     CW_NOISE, 112, 86, 9, 0xF6, CW_SIN, 98, 98, 5, 0xA3, CW_SIN, 105, 105, 5, 0x92,              /* COZY: the pot */
     CW_SIN, 93, 93, 24, 0x80, CW_END,
     CW_SQR | CW_CHOP, 45, 43, 13, 0xCC, CW_SQR, 43, 43, 7, 0x00,                                 /* KOI: the frog */
     CW_SQR | CW_CHOP, 47, 44, 22, 0xD0, CW_END,
-    CW_NOISE, 112, 98, 5, 0xB8, CW_NOISE, 74, 52, 60, 0xF9, CW_NOISE, 52, 40, 170, 0x90, CW_END, /* HAUNT: thunder */
 };
 #define CUE_AMP 0.3f
 static const uint8_t *cue_p;                     /* the segment sounding, 0: none */
@@ -3481,7 +3477,7 @@ const uint8_t *eng_loop_blob(uint32_t *size)
         lev[i].lay = (uint8_t)layer_of(lev[i].lay, lev[i].part);
     put16(h, LOOP_MAGIC & 0xFFFFu);
     put16(h + 2, LOOP_MAGIC >> 16);
-    h[4] = 2;                                    /* the version: 2 since parts are counted (PART), 1 before */
+    h[4] = LOOP_VERSION;
     h[5] = 0;
     put16(h + 6, (uint32_t)ne);
     put16(h + 8, (uint32_t)loop_len);
@@ -3495,7 +3491,7 @@ const uint8_t *eng_loop_blob(uint32_t *size)
 int eng_loop_load(const uint8_t *b, uint32_t n)
 {
     uint32_t ne, len, i, k = 0;
-    if (!b || n < LOOP_HEAD || get16(b) != (LOOP_MAGIC & 0xFFFFu) || get16(b + 2) != (LOOP_MAGIC >> 16) || b[4] < 1 || b[4] > 2)
+    if (!b || n < LOOP_HEAD || get16(b) != (LOOP_MAGIC & 0xFFFFu) || get16(b + 2) != (LOOP_MAGIC >> 16) || b[4] != LOOP_VERSION)
         return -1;
     ne = get16(b + 6);
     len = get16(b + 8);
@@ -3509,16 +3505,16 @@ int eng_loop_load(const uint8_t *b, uint32_t n)
         uint32_t tick = get16(e);
         if (tick >= len)
             continue;
-        {                                        /* in order of tick: 0.2.2 and 0.3.0's first saves kept them as played */
+        {                                        /* in order of tick, whatever order they are in */
             LEv *d;
             nlev = (int)k;
             d = lev_insert((uint16_t)tick);
             d->tick = (uint16_t)tick;
             d->note = e[2] & 127u;
             d->on = e[3] & 1u;
-            d->part = b[4] == 1 ? PART_V8(e[4]) : part_ok(e[4]) ? e[4] : 0u;
+            d->part = part_ok(e[4]) ? e[4] : 0u;
             if (d->part && e[5] >= 1 && e[5] <= NLAYER && !st.layer[e[5] - 1].part) {
-                st.layer[e[5] - 1].part = d->part;  /* a layer the state lost (saved apart, before 0.3.3): back, at */
+                st.layer[e[5] - 1].part = d->part;  /* a layer the state lost: back, at */
                 layer_snap(&st.layer[e[5] - 1]);    /* full and heard, on the part's settings as they are now */
             }
             d->lay = (uint8_t)layer_of(e[5], d->part);

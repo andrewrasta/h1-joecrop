@@ -98,7 +98,7 @@ static void cont(uint32_t sixteenths, int spp)  /* a song position (or none), a 
     pulses(1, 140.0f, 0);
 }
 
-enum { COZY, ORBIT, KOI, HAUNT, TIDE, PIP, BONK };
+enum { COZY, KOI, TIDE, PIP, BONK };
 
 int main(void)
 {

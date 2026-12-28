@@ -72,7 +72,7 @@ static uint32_t heard(int msec)
     }
     return m;
 }
-enum { COZY, ORBIT, KOI, HAUNT, TIDE, PIP, BONK, URCHIN, TWANG, LAVA, KNOT, INK, BARD, TURBO, TILT, PLUNK };
+enum { COZY, KOI, TIDE, PIP, BONK, URCHIN, TWANG, LAVA, KNOT, INK, BARD, TURBO, TILT, PLUNK };
 static const int WHITE[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
 
 int main(void)
@@ -236,11 +236,11 @@ int main(void)
     note(4, 200);
     go(2200);
     tap(H1_BTN_REC);                             /* layer 1: COZY */
-    inst(ORBIT);
+    inst(KOI);
     tap(H1_BTN_REC);
     note(7, 300);
     go(1500);
-    tap(H1_BTN_REC);                             /* layer 2: ORBIT, over it */
+    tap(H1_BTN_REC);                             /* layer 2: KOI, over it */
     go(5000);
     CHECK(st.layer[0].part && st.layer[1].part, "two layers");
     CHECK(heard(5000) == 3u, "both are heard");
@@ -441,7 +441,7 @@ int main(void)
     hold(H1_BTN_REC, 3200);
     tap(H1_BTN_REC);                             /* (everything cleared) */
     go(300);
-    inst(HAUNT);
+    inst(TIDE);
     for (i = 0; i < 400; i++)
         h1_load(150);
     CHECK(eng_vcap() == 3, "over its time for long enough: three voices");
@@ -464,20 +464,20 @@ int main(void)
         h1_key(i, 0);
 
     /* ---- silence ---- */
-    go(15000);                                   /* (HAUNT's tails let go) */
-    inst(ORBIT);
+    go(15000);                                   /* (TIDE's tails let go) */
+    inst(KOI);
     note(5, 200);
     go(300);
     CHECK(!h1_silent(), "a note dying away is not silence");
     go(10000);
     CHECK(h1_silent(), "gone: silence");
-    st.ip[ORBIT].fx[0] = 80;                     /* a long echo */
+    st.ip[KOI].fx[0] = 80;                     /* a long echo */
     note(5, 200);
     go(1500);
     CHECK(!h1_silent(), "an echo still ringing is not silence");
     go(14000);
     CHECK(h1_silent(), "six seconds after the last note: silence, however faint the echo goes on");
-    st.ip[ORBIT].fx[0] = 0;
+    st.ip[KOI].fx[0] = 0;
     inst(COZY);                                  /* COZY crackles for ever */
     note(5, 200);
     go(14000);

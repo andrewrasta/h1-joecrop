@@ -87,7 +87,7 @@ static int part_now(void) { return h1_instrument() * 8 + h1_algorithm(); }
 int main(void)
 {
     int A, B, C, B2, n;
-    static uint8_t blob[sizeof(H1State)], blob4[sizeof(H1State)];
+    static uint8_t blob[sizeof(H1State)];
     uint32_t size = 0;
     const void *p;
 
@@ -224,21 +224,15 @@ int main(void)
     listen(6000);
     CHECK(seen[C] && seen[B] && only(seen, C, B), "the steps keep their parts over a restart");
 
-    /* the state before LAYERS (version 4: the same, without the parts): it loads, LAYERS off, steps kept */
-    memset(blob4, 0xFF, sizeof blob4);           /* (its padding, and what is past its end, may hold anything) */
-    memcpy(blob4, blob, offsetof(H1Old, ip) + H1_OLD_NINST * sizeof(InstParams));   /* (fourteen instruments then) */
-    blob4[4] = 4;
+    /* steps that kept no part */
     {
-        const H1State *s6 = (const H1State *)(const void *)blob;
-        int i, j;
-        for (i = 0; i < NSTEP; i++)              /* (a step held four notes then) */
-            for (j = 0; j < 4; j++)
-                blob4[offsetof(H1Old, steps) + (size_t)i * 4u + (size_t)j] = s6->steps[i][j];
+        H1State *s = (H1State *)(void *)blob;
+        memset(s->step_part, 0, sizeof s->step_part);
+        memset(s->step_lay, 0, sizeof s->step_lay);
+        memset(s->layer, 0, sizeof s->layer);
     }
     h1_init(44100);
-    CHECK(h1_state_load(blob4 + 0, (uint32_t)H1_VERSION_4_SIZE) == 0, "a version 4 state loads");
-    CHECK(h1_layers(), "a version 4 state comes up with LAYERS on (0.2.2 turns it on)");
-    CHECK(h1_state_load(blob4, (uint32_t)H1_VERSION_4_SIZE - 1u) != 0, "a state of the wrong size is refused");
+    CHECK(h1_state_load(blob, (uint32_t)sizeof(H1State)) == 0, "a state whose steps have no part loads");
     go(200);
     tap(H1_BTN_PLAY);
     listen(6000);

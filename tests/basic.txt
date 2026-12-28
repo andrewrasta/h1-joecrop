@@ -27,13 +27,13 @@ wait 100
 said HOME. DUST. WOW. MUFFLE. SWAY
 turn PRESET 1
 wait 200
-said ORBIT. NEBULA
+said KOI. PAN
 turn ALGO 1
 wait 200
-said ORBIT. DRIFT
+said KOI. TONGUE
 turn K1 3
 wait 600
-said SWEEP
+said MALLET
 tap FX
 wait 100
 said PAGE
@@ -50,7 +50,7 @@ reboot
 wait 600
 turn ALGO 1
 wait 200
-said ORBIT. PULSAR
+said KOI. KALIMBA
 # the sequencer has the white keys while it runs: REC arms the loop, a key starts the take
 tap REC
 wait 100
@@ -84,7 +84,7 @@ wait 150
 key 14 up
 wait 300
 tap REC
-turn PRESET 3
+turn PRESET 1
 wait 1500
 peakreset
 wait 4500
@@ -94,7 +94,7 @@ wait 2500
 shot layers.png
 tap HOME
 tap PLAY
-turn PRESET -3
+turn PRESET -1
 press SEQ
 press REC
 release REC
@@ -115,7 +115,7 @@ reboot
 wait 600
 where
 wait 100
-said h1. ORBIT
+said h1. KOI
 # the loop survives a power-off: record one, stop it with PLAY, let the tails go (it is written then), cut
 # the power, and PLAY after the start plays it (held REC clears what any earlier part of this left first)
 press REC

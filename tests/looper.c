@@ -3,7 +3,7 @@
  * and a note-off a note) across every layer, and once they were taken whatever came next was dropped
  * without a word. And "8 bars is a little short ... at least 16 bars (or ideal 128 bars)". Now: 2048
  * events, 1 to 128 bars, a full loop says LOOP FULL and never keeps a note-on without its note-off, and a
- * loop saved by 0.2.2 (events as played, not in order) still loads and plays every note.
+ * loop whose events are not in order of tick loads and plays every note.
  *
  * Run by tests/run_tests.sh: the core alone, its panel worked as a hand would, and what the loop plays
  * counted on MIDI out. */
@@ -186,10 +186,9 @@ int main(void)
     st.glo[0] = 112;
     st.seq[3] = 1;
 
-    /* ---- a loop as 0.2.2 saved it: version 1, events as they were played (a later take's after an earlier
-     * one's, whatever their ticks), two bars. It loads in order and plays every note ---- */
+    /* ---- a loop whose events are not in order of tick (a later take's after an earlier one's), two bars. It loads in order and plays every note ---- */
     memset(old, 0, sizeof old);
-    old[0] = 0x48; old[1] = 0x31; old[2] = 0x4C; old[3] = 0x50; old[4] = 1;
+    old[0] = 0x48; old[1] = 0x31; old[2] = 0x4C; old[3] = 0x50; old[4] = LOOP_VERSION;
     old[6] = 32; old[8] = 768 & 255; old[9] = 768 >> 8;
     for (i = 0; i < 32; i++) {                   /* take one: 8 notes on 0.., take two: 8 on 12.. between them */
         int t = i < 16, k = (i % 16) / 2, on = !(i & 1);
@@ -198,16 +197,16 @@ int main(void)
         e[0] = (uint8_t)tick; e[1] = (uint8_t)(tick >> 8);
         e[2] = (uint8_t)(60 + (t ? 0 : 12) + k);
         e[3] = (uint8_t)on;
-        e[4] = (uint8_t)(0x80 | 1 << 3 | 0);     /* 0.2.2's part: ORBIT, its first algorithm */
+        e[4] = PART(1, 0);
         e[6] = on ? 100 : 0;
     }
     stop_and_clear();
-    CHECK(h1_loop_load(old, sizeof old - 8 * (384 - 32)) == 0, "a 0.2.2 loop loads");
+    CHECK(h1_loop_load(old, sizeof old - 8 * (384 - 32)) == 0, "such a loop loads");
     CHECK(h1_loop_room() == NLEV / 2 - 16, "with all 32 of its events");
     tap(H1_BTN_PLAY);
     got = count_pass(4.0 * 60000.0 / 112 * 2);
-    printf("looper: a 0.2.2 loop of 16 notes: %d play back\n", got);
-    CHECK(got == 16, "a 0.2.2 loop plays every note, in order");
+    printf("looper: such a loop of 16 notes: %d play back\n", got);
+    CHECK(got == 16, "such a loop plays every note, in order");
     tap(H1_BTN_PLAY);
 
     /* ---- the length's bounds: a loop longer than 128 bars of 5/4 is refused, the BARS byte is kept in range ---- */

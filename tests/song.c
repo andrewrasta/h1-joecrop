@@ -61,7 +61,7 @@ static void take(int key)
     go(300);
 }
 static void clear_all(void) { hold(H1_BTN_REC, 3200); tap(H1_BTN_REC); go(300); }
-enum { COZY, ORBIT, KOI };
+enum { COZY, KOI, TIDE };
 
 static uint8_t sblob[8192], lblob[H1_LOOP_MAX + H1_SONG_MAX];
 
@@ -77,14 +77,14 @@ int main(void)
     /* ---- CLEAR ALL takes the layers with it ---- */
     inst(COZY);
     take(0);
-    inst(ORBIT);
+    inst(KOI);
     take(7);
     CHECK(nlayers() == 2, "two layers");
     st.layer[1].rsv[1] = LAY_SOLO;               /* the second soloed */
     st.layer[0].rsv[0] = 60;
     clear_all();
     CHECK(nlayers() == 0, "CLEAR ALL: no layer left for the layer view to show");
-    inst(KOI);
+    inst(TIDE);
     take(4);
     CHECK(nlayers() == 1 && st.layer[0].rsv[0] == 0 && !st.layer[0].rsv[1], "a new take: one layer, at full, heard");
     CHECK(heard(4000) == 1u, "and it plays (no solo left over hushes it)");
@@ -96,7 +96,7 @@ int main(void)
     p = (const uint8_t *)h1_state(&size);         /* the state as saved now: one layer, no steps */
     memcpy(sblob, p, size);
     h1_state_saved();
-    inst(ORBIT);
+    inst(KOI);
     take(7);                                     /* a second layer while it plays */
     st.steps[3][0] = 61;                         /* and a step written */
     st.step_part[3][0] = st.layer[1].part;

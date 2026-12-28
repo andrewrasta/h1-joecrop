@@ -14,8 +14,6 @@
 #include <unistd.h>
 #include <sys/wait.h>
 #include "../core/internal.h"
-/* a part as states before version 9 kept it (internal.h, PART_V8) */
-#define OLD_PART(inst, algo) ((uint8_t)(0x80u | ((uint32_t)(inst) << 3) | ((uint32_t)(algo) & 7u)))
 #include "../core/h1.h"
 
 static uint32_t ms;
@@ -173,116 +171,12 @@ int main(void)
     to(2, 0);
     CHECK(are(11, 22, 33, 44), "each algorithm's");
 
-    /* the state before this (version 5: one set of knobs to an instrument, four notes to a step, 920 bytes):
-     * it loads, every algorithm starts from where the instrument's knobs stood, and the steps keep their
-     * notes and the part of each */
-    {
-        static uint8_t blob5[sizeof(H1State)];
-        const size_t body = offsetof(H1Old, steps);
-        int j, ok = 1;
-        s->version = 5;
-        for (i = 0; i < NINST; i++)
-            for (a = 0; a < 4; a++)
-                s->ip[i].knob0[a] = (uint8_t)(10 + i * 5 + a);
-        memset(blob5, 0xFF, sizeof blob5);       /* (its padding, and what is past its end, may hold anything) */
-        memcpy(blob5, blob, offsetof(H1Old, ip) + H1_OLD_NINST * sizeof(InstParams));   /* (fourteen instruments then) */
-        memcpy(blob5 + offsetof(H1Old, ink), s->ink, H1_OLD_NINST * 3u);
-        memset(blob5 + body, 0, NSTEP * 8u);
-        for (j = 0; j < 4; j++) {                /* step 3: two notes; step 63: four */
-            blob5[body + 63u * 4u + (size_t)j] = (uint8_t)(50 + j);
-            blob5[body + NSTEP * 4u + 63u * 4u + (size_t)j] = OLD_PART(j, j + 1);
-        }
-        blob5[body + 3u * 4u] = 61;
-        blob5[body + 3u * 4u + 1u] = 65;
-        blob5[body + NSTEP * 4u + 3u * 4u] = OLD_PART(2, 1);
-        blob5[body + NSTEP * 4u + 3u * 4u + 1u] = OLD_PART(4, 6);
-        h1_init(44100);
-        CHECK(H1_VERSION_5_SIZE == 920u, "a version 5 state is 920 bytes");
-        CHECK(h1_state_load(blob5, (uint32_t)H1_VERSION_5_SIZE) == 0, "a version 5 state loads");
-        for (i = 0; i < (int)H1_OLD_NINST; i += 5)
-            for (a = 0; a < (int)H1_OLD_NALGO; a++) {
-                to(i, a);
-                CHECK(are(10 + i * 5, 11 + i * 5, 12 + i * 5, 13 + i * 5), "every algorithm starts from the instrument's old knobs");
-            }
-        CHECK(st.steps[3][0] == 61 && st.steps[3][1] == 65 && st.step_part[3][0] == PART(2, 1) && st.step_part[3][1] == PART(4, 6),
-              "a step keeps its notes and their parts");
-        for (j = 0; j < NSNOTE; j++) {
-            ok &= st.steps[63][j] == (j < 4 ? 50 + j : 0) && st.step_part[63][j] == (j < 4 ? PART(j, j + 1) : 0);
-            ok &= j < 2 || (st.steps[3][j] == 0 && st.step_part[3][j] == 0);
-        }
-        for (i = 0; i < NSTEP; i++)
-            for (j = 0; j < NSNOTE; j++)
-                ok &= i == 3 || i == 63 || (st.steps[i][j] == 0 && st.step_part[i][j] == 0);
-        CHECK(ok, "and holds nothing it did not hold before");
-        CHECK(h1_state_load(blob5, (uint32_t)H1_VERSION_5_SIZE - 1u) != 0, "a state of the wrong size is refused");
-        CHECK(h1_state_load(blob5, (uint32_t)sizeof blob5) != 0, "a version 5 state of this version's size is refused");
-        blob5[4] = 6;
-        CHECK(h1_state_load(blob5, (uint32_t)H1_VERSION_5_SIZE) != 0, "and this version's of a version 5 state's size");
-    }
-
-    /* the state of fourteen instruments (version 6, 1880 bytes): everything in it comes back, and the two
-     * instruments that came after it are as new */
-    {
-        static uint8_t blob6[sizeof(H1Old) + 8];
-        int ok = 1, k;
-        s->version = 6;
-        for (i = 0; i < (int)H1_OLD_NINST; i++)
-            for (a = 0; a < (int)H1_OLD_NALGO; a++)
-                for (k = 0; k < 4; k++)
-                    s->knob[i][a][k] = (uint8_t)((i * 7 + a * 3 + k) % 101);
-        s->ip[13].algo = 5;
-        s->ink[13][1] = 77;
-        s->steps[9][7] = 64;
-        s->step_part[9][7] = OLD_PART(13, 5);
-        memset(blob6, 0xFF, sizeof blob6);
-        memcpy(blob6 + 1, blob, offsetof(H1Old, ip) + H1_OLD_NINST * sizeof(InstParams));
-        memcpy(blob6 + 1 + offsetof(H1Old, ink), s->ink, H1_OLD_NINST * 3u);
-        memcpy(blob6 + 1 + offsetof(H1Old, rsv), s->rsv, sizeof s->rsv);
-        memcpy(blob6 + 1 + offsetof(H1Old, steps), s->steps, sizeof s->steps);
-        memcpy(blob6 + 1 + offsetof(H1Old, step_part), s->step_part, sizeof s->step_part);
-        for (i = 0; i < (int)H1_OLD_NINST; i++)               /* (eight algorithms to an instrument then) */
-            memcpy(blob6 + 1 + offsetof(H1Old, knob) + (size_t)i * H1_OLD_NALGO * 4u, s->knob[i], H1_OLD_NALGO * 4u);
-        h1_init(44100);
-        st.knob[14][2][1] = 3;                   /* (what is there now must not show through) */
-        st.ip[15].algo = 6;
-        CHECK(H1_VERSION_6_SIZE == 1880u, "a version 6 state is 1880 bytes");
-        CHECK(h1_state_load(blob6 + 1, 1880u) == 0, "a version 6 state loads, from an odd address");
-        for (i = 0; i < (int)H1_OLD_NINST; i++)
-            for (a = 0; a < (int)H1_OLD_NALGO; a++)
-                for (k = 0; k < 4; k++)
-                    ok &= st.knob[i][a][k] == (uint8_t)((i * 7 + a * 3 + k) % 101);
-        CHECK(ok, "every algorithm of the fourteen has its knobs");
-        CHECK(st.ip[13].algo == 5 && st.ink[13][1] == 77 && st.steps[9][7] == 64 && st.step_part[9][7] == PART(13, 5),
-              "the last of the fourteen, its ink and a step's eighth note are where they were");
-        ok = st.version == H1_VERSION;
-        for (i = (int)H1_OLD_NINST; i < NINST; i++) {
-            ok &= st.ip[i].algo == 0 && st.ink[i][0] == insts[i]->ink[0];
-            for (a = 0; a < NALGO; a++)
-                for (k = 0; k < 4; k++)
-                    ok &= st.knob[i][a][k] == insts[i]->def.knob0[k];
-        }
-        CHECK(ok, "TILT and PLUNK come up as new");
-        CHECK(h1_state_load(blob6 + 1, 1879u) != 0, "a version 6 state of the wrong size is refused");
-
-        /* and version 8, the same fourteen with each step note's velocity and layer and the layers after */
-        blob6[1 + offsetof(H1Old, version)] = 8;
-        memset(blob6 + 1 + offsetof(H1Old, step_vel), 0, sizeof(H1Old) - offsetof(H1Old, step_vel));
-        blob6[1 + offsetof(H1Old, step_vel) + 9 * NSNOTE + 7] = 40;
-        blob6[1 + offsetof(H1Old, step_lay) + 9 * NSNOTE + 7] = 3;
-        blob6[1 + offsetof(H1Old, layer) + 2 * sizeof(Layer)] = OLD_PART(13, 5);
-        blob6[1 + offsetof(H1Old, layer) + 2 * sizeof(Layer) + 2] = 61;
-        h1_init(44100);
-        CHECK(H1_VERSION_8_SIZE == 3160u, "a version 8 state is 3160 bytes");
-        CHECK(h1_state_load(blob6 + 1, 3160u) == 0, "a version 8 state loads");
-        CHECK(st.step_vel[9][7] == 40 && st.step_lay[9][7] == 3 && st.layer[2].part == PART(13, 5) && st.layer[2].knob[0] == 61,
-              "a step note's velocity and layer and a layer's settings are where they were");
-        CHECK(st.knob[13][7][3] == (uint8_t)((13 * 7 + 7 * 3 + 3) % 101) && st.ip[13].algo == 5 && st.steps[9][7] == 64,
-              "with the fourteen's knobs and steps");
-        ok = st.version == H1_VERSION;
-        for (i = (int)H1_OLD_NINST; i < NINST; i++)
-            ok &= st.ip[i].algo == 0 && st.knob[i][3][2] == insts[i]->def.knob0[2];
-        CHECK(ok, "and TILT and PLUNK as new");
-    }
+    /* a state of another version or size: refused, and nothing of what is there touched */
+    s->version = H1_VERSION - 1u;
+    CHECK(h1_state_load(blob, size) != 0, "the version before is refused");
+    s->version = H1_VERSION;
+    CHECK(h1_state_load(blob, size - 1u) != 0, "a state of the wrong size is refused");
+    CHECK(h1_instrument() == 2 && are(11, 22, 33, 44), "and what was there is left alone");
 
     /* ---- hold ENV: the algorithm, then the instrument, then everything ---- */
     h1_init(44100);
@@ -374,10 +268,10 @@ int main(void)
 
     /* ---- a recorded part keeps its own algorithm's knobs ---- */
     /* What the instrument keeps for all its voices goes with the algorithm in hand, as its effects do:
-     * the post stage of COZY, KOI, PIP and BARD, and ORBIT's spin. There a loop hears both. */
+     * the post stage of COZY, KOI, PIP and BARD. There a loop hears both. */
     for (i = 0; i < NINST; i++) {
         const char *nm = insts[i]->name;
-        int shared = !strcmp(nm, "COZY") || !strcmp(nm, "KOI") || !strcmp(nm, "PIP") || !strcmp(nm, "BARD") || !strcmp(nm, "ORBIT");
+        int shared = !strcmp(nm, "COZY") || !strcmp(nm, "KOI") || !strcmp(nm, "PIP") || !strcmp(nm, "BARD");
         h1 = loop_heard(i, K1, K2);
         h2 = loop_heard(i, K1, K3);
         h3 = loop_heard(i, K3, K2);

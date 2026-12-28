@@ -8,7 +8,7 @@
 #define NVOICE 8
 #define NSTEP 64                 /* the step sequencer's pattern, at most */
 #define NSNOTE 8                 /* notes a step holds, at most */
-#define NINST 16
+#define NINST 14
 #define NALGO 9                  /* algorithms an instrument may have: eight each, and LAVA a ninth (HOOVER) */
 #define NLAYER 16                /* recorded layers, each with its own settings */
 #define NLEV 2048                /* the loop's events, a note-on and a note-off a note, across every layer */
@@ -61,8 +61,7 @@ typedef struct Voice {
 /* ---- saved parameters ----------------------------------------------------------------- */
 typedef struct InstParams {
     uint8_t knob0[4];            /* 0..100. In an InstDef: where the four home knobs start, on every algorithm.
-                                  * In a saved state they are what the knobs were before version 6, when the
-                                  * algorithms of an instrument shared them; H1State.knob holds them now. */
+                                  * In a saved state nothing reads them: H1State.knob holds the knobs. */
     uint8_t algo;
     uint8_t env[4];              /* attack, decay, sustain, release: 0..100 */
     uint8_t lfo[4];              /* shape, rate, depth, target */
@@ -76,24 +75,13 @@ typedef struct InstParams {
 #define IP_CUT 0
 
 #define H1_MAGIC 0x31483148u     /* "H1H1" */
-#define H1_VERSION 9u
-/* Version 9 has room for NSLOT instruments of NALGO algorithms, and says in ninst how many it was saved
- * with: the slots from there on are taken as new when it is loaded, so instruments can be added without a
- * new version. Versions 4, 5, 6 and 8 are of fourteen instruments of eight algorithms (H1Old, below: only
- * its offsets are used), their parts packed in bits (PART_V8); 7 was never released. Version 8 is H1Old
- * and no more. Version 6 is it up to the steps' velocities: those, the steps' layers and the layers came
- * with version 8. Versions 4 and 5 are the same up to steps: there a step held four notes, not eight
- * (steps[NSTEP][4], then in version 5 step_part[NSTEP][4]), and there was no knob table: an instrument's
- * algorithms shared InstParams.knob0. h1_state_load reads all of them. */
+#define H1_VERSION 10u
+/* A state has room for NSLOT instruments of NALGO algorithms, and says in ninst how many it was saved with:
+ * the slots from there on are taken as new when it is loaded, so instruments can be added after the last
+ * without a new version. Version 10 is 9's layout with other instruments in it (ORBIT and HAUNT are gone, and
+ * those after them have moved down). A state of any other version is refused, and h1 starts as new. */
+#define LOOP_VERSION 3u           /* a saved loop's: its parts name the instruments as they are counted now */
 #define NSLOT 16                 /* instruments the saved state has room for */
-#define H1_OLD_NINST 14u
-#define H1_OLD_NALGO 8u
-#define H1_OLD_SNOTE 4u
-#define H1_VERSION_4_SIZE ((offsetof(H1Old, steps) + NSTEP * H1_OLD_SNOTE + 3u) & ~3u)
-#define H1_VERSION_5_SIZE ((offsetof(H1Old, steps) + NSTEP * H1_OLD_SNOTE * 2u + 3u) & ~3u)
-#define H1_VERSION_6_SIZE ((offsetof(H1Old, step_vel) + 3u) & ~3u)
-#define H1_VERSION_8_SIZE sizeof(H1Old)
-
 /* A recorded layer: what was played in one take on one part (an instrument and its algorithm), and that
  * part's settings as they stood when the take ended: its four knobs, ENV and LFO. While the take is
  * open it follows the instrument as it is played; once it is closed it sounds as it was left, whatever
@@ -122,22 +110,6 @@ typedef struct SongParts {
 } SongParts;
 extern SongParts songp;
 extern uint16_t lay_len[NLAYER];   /* each layer's take, in ticks; 0 the whole loop's (a record from before them) */
-
-typedef struct H1Old {           /* what versions 4 to 8 saved: only its offsets are used, nothing is read through it */
-    uint32_t magic;
-    uint8_t version, inst;
-    int8_t octave;
-    uint8_t hud, keys[4], glo[4], seq[8];
-    InstParams ip[H1_OLD_NINST];
-    uint8_t ink[H1_OLD_NINST][3];
-    uint8_t rsv[5];
-    uint8_t steps[NSTEP][NSNOTE];
-    uint8_t step_part[NSTEP][NSNOTE];
-    uint8_t knob[H1_OLD_NINST][H1_OLD_NALGO][4];
-    uint8_t step_vel[NSTEP][NSNOTE];
-    uint8_t step_lay[NSTEP][NSNOTE];
-    Layer layer[NLAYER];
-} H1Old;
 
 typedef struct H1State {
     uint32_t magic;
@@ -173,13 +145,11 @@ void knobs_default(int inst, int algo);          /* h1.c: one algorithm's knobs 
 
 /* A part: an instrument and one of its algorithms, in a byte. What a recorded note remembers, so that
  * with LAYERS on it goes on sounding as it was played when another instrument is in hand. Counted from
- * 1 (0 is none): 1 + inst * NALGO + algo, so sixteen instruments of nine fit. Until version 9 (and in a
- * loop saved as version 1) it was 0x80 | inst << 3 | algo: PART_V8 reads that. */
+ * 1 (0 is none): 1 + inst * NALGO + algo, so sixteen instruments of nine fit. */
 #define PART(inst, algo) ((uint8_t)(1u + (uint32_t)(inst) * NALGO + ((uint32_t)(algo) < NALGO ? (uint32_t)(algo) : 0u)))
 #define PART_SOME(p) ((uint32_t)(p) - 1u < (uint32_t)(NINST * NALGO))
 #define PART_INST(p) (PART_SOME(p) ? (int)(((uint32_t)(p) - 1u) / NALGO) : 0)
 #define PART_ALGO(p) (PART_SOME(p) ? (int)(((uint32_t)(p) - 1u) % NALGO) : 0)
-#define PART_V8(p) ((uint8_t)(((p) & 0x80u) && (((p) >> 3) & 15u) < H1_OLD_NINST ? PART(((p) >> 3) & 15u, (p) & 7u) : 0u))
 
 extern H1State st;
 
@@ -257,8 +227,8 @@ typedef struct InstDef {
     void (*draw)(const Vis *vis);
 } InstDef;
 
-extern const InstDef inst_pip, inst_bonk, inst_urchin, inst_twang, inst_lava, inst_knot, inst_ink, inst_tide, inst_haunt,
-                     inst_bard, inst_turbo, inst_orbit, inst_cozy, inst_koi, inst_tilt, inst_plunk;
+extern const InstDef inst_pip, inst_bonk, inst_urchin, inst_twang, inst_lava, inst_knot, inst_ink, inst_tide,
+                     inst_bard, inst_turbo, inst_cozy, inst_koi, inst_tilt, inst_plunk;
 extern const InstDef *const insts[NINST];
 /* how many algorithms an instrument has: eight, or nine where it names a ninth */
 #define NALGOS(i) (insts[i]->algo[NALGO - 1] ? NALGO : NALGO - 1)
@@ -354,14 +324,12 @@ int seq_accent(int tick_in_bar);                 /* 2 the bar's first beat, 1 an
  *   TILT   hammer the table until it tilts                       the buzzer
  *   PIP    a run of eight notes, each higher than the last       one up
  *   TURBO  play fast enough for long enough                      a siren, and what is in the mirror
- *   ORBIT  hold one note, alone, for five seconds                something answers
  *   COZY   the same note over and over walks the pot off the sill
  *   KOI    five notes down at once: a stone in the pond          the frog
- *   HAUNT  hold a tritone                                        thunder, and what was behind the dark
  * Only what is played counts (the keys, MIDI in, the arpeggiator): a loop or a pattern going round sets
  * nothing off. And each goes off once, and is ready again when the playing has stopped for a moment or
  * the keys are let go, so the arpeggiator does not set it off every time round either. */
-enum { CUE_TILT, CUE_PIP, CUE_TURBO, CUE_ORBIT, CUE_COZY, CUE_KOI, CUE_HAUNT, NCUE };
+enum { CUE_TILT, CUE_PIP, CUE_TURBO, CUE_COZY, CUE_KOI, NCUE };
 #define eng_cue(i) eng_post(EV_CUE, (i))
 uint32_t eng_cues(void);                         /* cues started so far (tests/eggs.c) */
 

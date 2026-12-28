@@ -9,7 +9,6 @@
  *   the loop saved  h1_loop / h1_loop_load bring a loop back, layers and velocities with it, and the loop
  *                   asks to be saved only when it is stopped
  *   MIDI out        keys, the arpeggiator and the loop go out, CC 20-23 with the knobs, nothing that came in
- *   version 6       a 0.2.1 state loads, with LAYERS on
  *
  * Each sound to compare is made in a process of its own: h1_init does not wind the engine's clocks and
  * random numbers back, so two takes in one process never sound the same. */
@@ -52,16 +51,6 @@ static void go(int msec)
 }
 static void listen(void) { memset(&heard, 0, sizeof heard); }
 static void tap(int b) { h1_button(b, 1); go(40); h1_button(b, 0); go(40); }
-static void pair(void)
-{
-    h1_button(H1_BTN_SEQ, 1);
-    go(30);
-    h1_button(H1_BTN_REC, 1);
-    go(30);
-    h1_button(H1_BTN_REC, 0);
-    h1_button(H1_BTN_SEQ, 0);
-    go(40);
-}
 static void note(int key, int msec) { h1_key(key, 1); go(msec); h1_key(key, 0); go(60); }
 
 /* a take in a process of its own */
@@ -159,7 +148,7 @@ static int seq_voices(void)
 
 int main(void)
 {
-    static uint8_t blob[sizeof(H1State)], lblob[H1_LOOP_MAX], v6[sizeof(H1State)];
+    static uint8_t blob[sizeof(H1State)], lblob[H1_LOOP_MAX];
     const uint8_t *p;
     uint32_t size, lsize;
     int i, a, la, lb = 0, n, most;
@@ -333,23 +322,6 @@ int main(void)
     go(100);
     CHECK(mo_count(0xB0, 123) == 1, "HUSH sends CC 123");
     h1_midi_out(0);
-
-    /* ---- a 0.2.1 state (version 6): it loads, LAYERS on, its steps at full and on no layer ---- */
-    h1_init(44100);
-    pair();                                      /* LAYERS off, as a 0.2.1 FM-1 has it */
-    h1_control_set(H1_ENC_PRESET, 3);
-    p = (const uint8_t *)h1_state(&size);
-    memset(v6, 0xAA, sizeof v6);
-    memcpy(v6, p, H1_VERSION_6_SIZE);
-    v6[4] = 6;
-    h1_init(44100);
-    CHECK(h1_state_load(v6, (uint32_t)H1_VERSION_6_SIZE) == 0, "a version 6 state loads");
-    CHECK(h1_instrument() == 3, "with what it held");
-    CHECK(h1_layers(), "and LAYERS on");
-    n = 0;
-    for (i = 0; i < NLAYER; i++)
-        n += st.layer[i].part != 0;
-    CHECK(n == 0 && st.step_vel[0][0] == 0 && st.step_lay[0][0] == 0, "and nothing past it but zeros");
 
     printf("v022: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
