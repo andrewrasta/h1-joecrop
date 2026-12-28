@@ -122,6 +122,10 @@ ASAN_OPTIONS=detect_leaks=0 build/h1slots
 "${CC:-cc}" -std=c99 -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
     core/*.c tests/tempo.c -o build/h1tempo -lm
 ASAN_OPTIONS=detect_leaks=0 build/h1tempo
+# CHORDS: hold ARP, a chord a white key, led from the last; COLOR, SPREAD, STRUM; HOLD, OCT, HOME, the ARP and a take
+"${CC:-cc}" -std=c99 -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
+    core/*.c tests/chords.c -o build/h1chords -lm
+ASAN_OPTIONS=detect_leaks=0 build/h1chords
 # the battery: the white keys at boot and with HOME held, BATTERY LOW on the last bar
 "${CC:-cc}" -std=c99 -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
     core/*.c tests/battery.c -o build/h1battery -lm

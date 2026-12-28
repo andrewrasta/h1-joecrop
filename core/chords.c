@@ -1,0 +1,1036 @@
+/* h1 - CHORDS (hold ARP): a white key plays a whole chord of the key you are in (KEYS ROOT and SCALE), each led
+ * from the one before so its notes move as little as they can. The C key is always home. The notes go to the
+ * engine as if they had been played, so ARP, HOLD, the loop, LAYERS and MIDI out have them as any others.
+ *
+ *   K1 COLOR   what is made of each: from bare fifths by triads, sevenths and elevenths to stacks of fourths
+ *   K2 SPREAD  how wide the four notes are set; past the end, drop 2, wide, and the root doubled low
+ *   K3 STRUM   how far apart they are struck, the lowest first
+ *   K4 SET     which seven chords the white keys have (SETS below), and the order they are often played in
+ *
+ *   C# D#      back, and on, through the set's order; held, on again every bar
+ *   F# G# A#   held under a key, or struck over the chord held: minor or major, a seventh, suspended
+ *
+ * The picture is a river running down to a beach on the left. The chord's four notes are four strands, as far
+ * apart as they really are; its kind is the colour of the screen; on the right is what would follow well, and
+ * the panel's keys light for it. A chord gets to the shore about three seconds after it was played and breaks
+ * there, the harder it was played the further up the sand. A sandpiper lives there, and something else does. */
+#include "internal.h"
+
+#define NOWX 172.0f              /* where the strands start: now */
+#define SPEED 37.0f              /* pixels a second, to the left */
+#define SHORE 57.0f              /* where the sea rests: sand to the left of it */
+#define RUN 40.0f                /* the furthest a wave runs up */
+#define TRAVEL ((NOWX - SHORE) / SPEED)
+#define TURN 0.75f               /* a wave's life from where it breaks: up the sand to here, */
+#define GONE 2.7f                /* and drawn back by here */
+#define SEMI 5.0f                /* a semitone, in pixels */
+#define NV 4
+#define NEV 12                   /* the chords the picture remembers */
+#define HELD 0xFFFFFFFFu
+
+enum { POWER, TRIAD, SUS2, SUS4, ADD9, SIXTH, SEVENTH, SHELL, NINTH, ELEVENTH, FOURTHS, FIFTHS, NCOLOR };
+enum { WIDTHS = 13, DROP2 = WIDTHS, WIDE, LOWROOT, NSPREAD };       /* SPREAD: so many widths, then these */
+enum { K_MAJOR, K_MINOR, K_DOM, K_DIM, K_SUS };
+static const uint8_t INK[5][3] = {{255, 206, 96}, {112, 176, 255}, {255, 122, 72}, {240, 104, 220}, {112, 238, 150}};
+/* how well one chord follows another in a major key, 0..9: common practice, by degree */
+static const uint8_t FIT[7][7] = {
+    {0, 6, 4, 8, 7, 8, 1}, {4, 0, 3, 3, 9, 3, 4}, {2, 3, 0, 7, 2, 9, 1}, {7, 6, 3, 0, 8, 3, 2},
+    {9, 2, 3, 4, 0, 8, 1}, {3, 8, 4, 8, 5, 0, 1}, {8, 1, 6, 1, 2, 4, 0}};
+
+/* The sets. A chord is its root over ROOT, in semitones, and its kind; the C key has the first. The order is by
+ * key, from 1 (none: what follows well is worked out from FIT, which reads the keys as the degrees from `at`, or
+ * not at all). Where a set has a scale, a chord that is in it takes only its sixths and ninths from it too. */
+enum { M, m, D, H, O, A };                       /* major, minor, dominant, half diminished, diminished, altered */
+static const uint8_t TONE[6][6] = {              /* third, fifth, sixth, seventh, ninth, eleventh; 0: has none */
+    {4, 7, 9, 11, 14, 18}, {3, 7, 9, 10, 14, 17}, {4, 7, 9, 10, 14, 17}, {3, 6, 0, 10, 14, 17}, {3, 6, 0, 9, 0, 0}, {4, 8, 0, 10, 15, 18}};
+#define c(root, kind) (uint8_t)((root) << 4 | (kind))
+#define FREE 255                                 /* at: the keys are not a scale's degrees */
+#define IN_MAJOR 0xAB5
+#define IN_MINOR 0x5AD
+#define IN_DORIAN 0x6AD
+#define DIATONIC {c(0, M), c(2, m), c(4, m), c(5, M), c(7, D), c(9, m), c(11, H)}
+typedef struct Set { const char *name, *order; uint16_t scale; uint8_t at, ch[7]; } Set;
+static const Set SETS[] = {
+    {"MAJOR", "", IN_MAJOR, 0, DIATONIC},        /* (KEYS SCALE MINOR and DORIAN: BY_SCALE) */
+    {"DORIAN", "1417", IN_DORIAN, 1, {c(0, m), c(2, m), c(3, M), c(5, D), c(7, m), c(9, H), c(10, M)}},
+    {"MIXOLYDIAN", "1174", 0x6B5, 4, {c(0, D), c(2, m), c(4, H), c(5, M), c(7, m), c(9, m), c(10, M)}},
+    {"PHRYGIAN", "1232", 0x5AB, 2, {c(0, m), c(1, M), c(3, D), c(5, m), c(7, H), c(8, M), c(10, m)}},
+    {"LYDIAN", "1216", 0xAD5, 3, {c(0, M), c(2, D), c(4, m), c(6, H), c(7, M), c(9, m), c(11, m)}},
+    {"BORROWED", "1467", 0, 5, {c(0, M), c(2, H), c(3, M), c(5, m), c(7, D), c(8, M), c(10, D)}},
+    {"ANDALUSIAN", "1765", IN_MINOR, 5, {c(0, m), c(2, H), c(3, M), c(5, m), c(7, D), c(8, M), c(10, D)}},
+    {"III SURPRISE", "1345", 0, FREE, {c(0, m), c(2, H), c(4, M), c(5, m), c(7, D), c(8, M), c(10, D)}},
+    {"DIM DESCENT", "1765", 0, FREE, {c(0, m), c(2, H), c(3, M), c(5, m), c(9, O), c(10, O), c(11, O)}},
+    {"CHOPIN", "123457", 0, FREE, {c(0, m), c(1, O), c(2, m), c(3, O), c(4, M), c(5, m), c(7, D)}},
+    {"CIRCLE", "1473625", IN_MAJOR, 0, DIATONIC},
+    {"SECONDARY", "13625174", IN_MAJOR, FREE, {c(0, M), c(2, D), c(4, D), c(5, M), c(7, D), c(9, D), c(0, D)}},
+    {"TRITONE", "1327", IN_MAJOR, FREE, {c(0, M), c(2, m), c(3, D), c(6, D), c(7, D), c(10, D), c(1, D)}},
+    {"ALTERED", "1625", IN_MAJOR, 0, {c(0, M), c(2, m), c(4, m), c(5, M), c(7, A), c(9, m), c(11, H)}},
+    {"COLTRANE", "123456", 0, FREE, {c(0, M), c(3, D), c(8, M), c(11, D), c(4, M), c(7, D), c(2, m)}},
+    {"GOSPEL", "736251", IN_MAJOR, 0, {c(0, M), c(2, m), c(4, D), c(5, M), c(7, D), c(9, m), c(11, H)}},
+    {"MEDIANTS", "1243", 0, FREE, {c(0, M), c(3, M), c(4, M), c(8, M), c(7, D), c(9, M), c(0, m)}},
+    {"OMNIBUS", "1234567", IN_MAJOR, FREE, {c(0, M), c(1, O), c(2, m), c(3, O), c(4, m), c(5, M), c(7, D)}},
+    {"CHROMATIC BASS", "1234567", 0, FREE, {c(0, M), c(0, M), c(0, M), c(0, M), c(0, M), c(0, M), c(7, D)}},
+    {"BLUES", "1415", 0, 0, {c(0, D), c(2, m), c(4, m), c(5, D), c(7, D), c(9, D), c(6, O)}},
+    {"I-V-VI-IV", "1564", IN_MAJOR, 0, DIATONIC},
+    {"II-V-I", "2511", IN_MAJOR, 0, DIATONIC},
+    {"50S", "1645", IN_MAJOR, 0, DIATONIC},
+    {"CANON", "15634145", IN_MAJOR, 0, DIATONIC},
+    {"12 BAR", "111144115415", 0, 0, {c(0, D), c(2, m), c(4, m), c(5, D), c(7, D), c(9, D), c(6, O)}},
+    {"ROYAL ROAD", "4536", IN_MAJOR, 0, DIATONIC},
+};
+#define NSET ((int)(sizeof SETS / sizeof SETS[0]))
+static const Set BY_SCALE[2] = {
+    {"MINOR", "", IN_MINOR, 5, {c(0, m), c(2, H), c(3, M), c(5, m), c(7, m), c(8, M), c(10, D)}},
+    {"DORIAN", "", IN_DORIAN, 1, {c(0, m), c(2, m), c(3, M), c(5, D), c(7, m), c(9, H), c(10, M)}}};
+#undef c
+static const uint8_t WALK[7] = {0, 11, 10, 9, 8, 7, 0};      /* CHROMATIC BASS: what goes down under the same chord */
+#define IS_WALK(s) ((s) == &SETS[18])
+enum { MOD_FLIP = 1, MOD_SEVENTH = 2, MOD_SUS = 4 };
+static const uint8_t WHITE[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
+
+typedef struct Name { uint8_t letter, bass; int8_t acc, bass_acc; const char *qual; } Name;   /* bass NOBASS: its root */
+#define NOBASS 255
+typedef struct ChEv {
+    uint32_t t, off;             /* ms: struck, let go (HELD: not yet) */
+    uint8_t n[NV];               /* its notes as they are led and drawn: not yet moved by the key's octave, OCT or TRANSP */
+    uint8_t deg, kind, vel, mod;
+    int8_t grp;
+    Name nm;
+    f32 from[NV];                /* where its strands came from: the last chord's, wherever they had got to */
+} ChEv;
+static struct {
+    uint8_t on, hide;            /* hide: the instrument's own picture, the chords still on */
+    uint8_t k[4];
+    uint8_t alt;                 /* F# G# A# down now: MOD_ bits */
+    int8_t pos;                  /* where in the set's order, -1: before it */
+    f32 beats, beat_was;         /* since C# or D# went down */
+    int8_t key;                  /* the key down whose chord sounds, -1 */
+    uint8_t latched;             /* the key is up and HOLD keeps it */
+    uint8_t out[NV];             /* the notes sent, to be let go */
+    uint8_t next[3];             /* what would follow well (as keys, 0..6), the best first; FREE: nothing, */
+    uint8_t to[NV];              /* and the best one's notes */
+    Name nn[3];
+    uint8_t crab, peeked;        /* the crab: 0 away, 1 its eyes, 2 all of it */
+    uint32_t n, crab_t;          /* chords so far; when it came */
+    uint32_t rng;
+    f32 bird_x, bird_air, step, crab_x, crab_legs;
+} C = {.k = {SEVENTH, 6, 25, 0}, .pos = -1, .key = -1, .rng = 0x5EA51DE1u, .bird_x = 40.0f, .crab_x = 22.0f};
+static ChEv ring[NEV];
+static uint32_t now;
+#define EVN(i) (&ring[(uint32_t)(i) % NEV])
+#define FIRST ((int)C.n > NEV ? (int)C.n - NEV : 0)
+
+/* ---- the chords ----------------------------------------------------------------------------- */
+int chords_on(void) { return C.on; }
+int chords_live(void)                            /* (a drum kit's keys stay its drums) */
+{
+    const InstDef *d = insts[st.inst];
+    return C.on && d != &inst_bonk && d != &inst_tilt && d != &inst_plunk;
+}
+int chords_view(void) { return chords_live() && !C.hide; }
+void chords_flip(void) { C.hide ^= 1; }
+
+static const Set *set_of(void)                   /* (KEYS SCALE counts for the first alone) */
+{
+    int s = st.keys[1];
+    if (C.k[3])
+        return &SETS[C.k[3]];
+    return s == 2 || s == 4 || s == 5 ? &BY_SCALE[0] : s == 6 ? &BY_SCALE[1] : &SETS[0];
+}
+
+static const char *qual_of(int q, int col)
+{
+    static const char *const N[6][NCOLOR] = {
+        {"5", "", "SUS2", "SUS4", "ADD9", "6", "MAJ7", "MAJ7", "MAJ9", "MAJ11", "4THS", "5THS"},
+        {"5", "m", "SUS2", "SUS4", "mADD9", "m6", "m7", "m7", "m9", "m11", "4THS", "5THS"},
+        {"5", "", "SUS2", "SUS4", "ADD9", "6", "7", "7", "9", "11", "4THS", "5THS"},
+        {"5-", "m-5", "SUS2", "SUS4", "m-5", "m7-5", "m7-5", "m7-5", "m9-5", "m11-5", "4THS", "5THS"},
+        {"5-", "DIM", "DIM7", "DIM7", "DIM", "DIM7", "DIM7", "DIM7", "DIM7", "DIM7", "4THS", "5THS"},
+        {"5+", "+", "SUS2", "SUS4", "+", "7+5", "7+5", "7+5", "7+9", "7+11", "4THS", "5THS"}};
+    return N[q][col];
+}
+
+typedef struct Chord {
+    int iv[NV], root;            /* its four notes over its root, and the root */
+    int fixed, pin;              /* set just so, going up; the first stays the lowest */
+    int kind;
+    Name nm;
+} Chord;
+
+static void spell(int pc, int letter, uint8_t *l, int8_t *acc)
+{
+    static const uint8_t NAT[7] = {0, 2, 4, 5, 7, 9, 11}, EASY[12] = {0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6};
+    int a = (pc - NAT[letter] + 18) % 12 - 6;
+    if (a > 1 || a < -1) {                       /* (no double sharps or flats) */
+        letter = EASY[pc];
+        a = (pc - NAT[letter] + 18) % 12 - 6;
+    }
+    *l = (uint8_t)letter;
+    *acc = (int8_t)a;
+}
+
+/* a key's chord, in COLOR, with what F# G# A# do to it */
+static void make(int deg, int mod, Chord *h)
+{
+    /* the letter a key is written from, C 0 to B 6: C Db D Eb E F F# G Ab A Bb B, and in minor C# F# G#; and
+     * how many letters up a chord so many semitones over it is */
+    static const uint8_t MAJ[12] = {0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6}, MIN[12] = {0, 0, 1, 2, 2, 3, 3, 4, 4, 5, 6, 6};
+    static const uint8_t UP[12] = {0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6};
+    const Set *s = set_of();
+    int col = C.k[0], q = s->ch[deg] & 15, r = s->ch[deg] >> 4, root = st.keys[0] % 12, was = q, bass = IS_WALK(s) ? WALK[deg] : 0;
+    int strict, up, key, i, *iv = h->iv;
+    const uint8_t *t;
+    if (mod & MOD_FLIP)
+        q = q == m ? D : m;
+    if (mod & MOD_SEVENTH) {
+        if (q == M) q = D;
+        col = col == SEVENTH && q == was ? NINTH : SEVENTH;
+    }
+    if (mod & MOD_SUS)
+        col = col == SUS2 || col == SUS4 ? TRIAD : SUS4;
+    t = TONE[q];
+#define IN(n) (s->scale >> ((r + (n)) % 12) & 1u)
+    strict = s->scale && IN(0) && IN(t[0]) && IN(t[1]);
+#define HAS(n) ((n) && (!strict || IN(n)))
+    if (col == ELEVENTH && !HAS(t[5])) col = NINTH;          /* (one that isn't in the scale bites: a plainer chord there) */
+    if (col == NINTH && !HAS(t[4])) col = SEVENTH;
+    if (col == SIXTH && !HAS(t[2])) col = SEVENTH;
+    if (col == ADD9 && (q == A || !HAS(t[4]))) col = TRIAD;
+    if (q == O && (col == SUS2 || col == SUS4)) col = SEVENTH;
+    if (col == SUS4 && !HAS(5) && HAS(2)) col = SUS2;
+    else if (col == SUS2 && !HAS(2)) col = SUS4;
+    if (bass && (col == POWER || col >= FOURTHS)) col = TRIAD;
+    h->root = root + r;
+    h->fixed = col == POWER || col >= FOURTHS;
+    h->pin = IS_WALK(s) || C.k[1] == WIDE || C.k[1] == LOWROOT;
+    iv[0] = 0; iv[1] = t[0]; iv[2] = t[1]; iv[3] = 0;        /* (a triad: the root twice) */
+    switch (col) {
+    case POWER: iv[1] = t[1]; iv[2] = 12; iv[3] = 12 + t[1]; break;
+    case SUS2: iv[1] = 2; iv[2] = 7; break;
+    case SUS4: iv[1] = 5; iv[2] = 7; break;
+    case ADD9: iv[3] = t[4]; break;
+    case SIXTH: iv[3] = t[2]; break;
+    case SEVENTH: iv[3] = t[3]; break;
+    case SHELL: iv[2] = t[3]; break;
+    case NINTH: iv[2] = t[4]; iv[3] = t[3]; break;           /* (in the fifth's place) */
+    case ELEVENTH:
+        iv[1] = q == D ? t[4] : q == H ? t[1] : t[0];
+        iv[2] = t[3]; iv[3] = t[5];
+        break;
+    case FOURTHS: case FIFTHS:                   /* kept in the scale: where a perfect one isn't, the next one is */
+        up = col == FOURTHS ? 5 : 7;
+        for (i = 1; i < NV; i++) {
+            int n = iv[i - 1] + up, o = iv[i - 1] + 6;
+            iv[i] = strict && !IN(n) && IN(o) ? o : n;
+        }
+        break;
+    default: break;
+    }
+    if (bass) {
+        int top = iv[3] && iv[3] % 12 != bass ? iv[3] : iv[2];
+        iv[3] = top; iv[2] = iv[1]; iv[1] = 0; iv[0] = bass;
+    } else if (C.k[1] == LOWROOT && !h->fixed && iv[3] && iv[2] == t[1])
+        iv[2] = 0;                               /* the root twice, for the fifth */
+    h->kind = col == SUS2 || col == SUS4 || col >= FOURTHS ? K_SUS : q == H || q == O ? K_DIM : q == m ? K_MINOR :
+              q == A || (q == D && col >= SEVENTH) ? K_DOM : K_MAJOR;
+    if (bass && h->kind == K_MAJOR)
+        h->kind = bass == 10 ? K_DOM : bass == 9 ? K_MINOR : bass == 8 ? K_DIM : K_MAJOR;
+    h->nm.qual = qual_of(q, col);
+    key = ((s->ch[0] & 15) == m ? MIN : MAJ)[root];
+    i = UP[r];
+    if (q == O && (r == 1 || r == 3)) i--;       /* (going up: C# between C and D) */
+    if (q == D && r == 6) i++;                   /* (going down: Gb7 to F) */
+    spell((root + r) % 12, (key + i) % 7, &h->nm.letter, &h->nm.acc);
+    h->nm.bass = NOBASS;
+    h->nm.bass_acc = 0;
+    if (bass)
+        spell((root + bass) % 12, (key + UP[bass]) % 7, &h->nm.bass, &h->nm.bass_acc);
+#undef HAS
+#undef IN
+}
+
+/* the chord's notes set as near as can be to the last one's, and as SPREAD asks */
+static void lead(const Chord *h, const uint8_t *from, uint8_t *to)
+{
+    const int *iv = h->iv;
+    int p[NV], n[NV], best = 1 << 30, o, i, spread = C.k[1], want = 9 + spread * 22 / (WIDTHS - 1), root = h->root;
+    for (p[0] = 0; p[0] < NV; p[0]++)
+        for (p[1] = 0; p[1] < NV; p[1]++)
+            for (p[2] = 0; p[2] < NV; p[2]++) {
+                p[3] = 6 - p[0] - p[1] - p[2];
+                if (p[0] == p[1] || p[0] == p[2] || p[1] == p[2] || (h->fixed && (p[0] != 0 || p[1] != 1 || p[2] != 2)))
+                    continue;
+                for (o = 0; o < 16; o++) {       /* each in the first place over the one under it, or an octave on */
+                    int cost, sum;
+                    n[0] = 43 + (root + iv[p[0]] - 43 + 120) % 12 + 12 * (o & 1);
+                    if (h->fixed && o > 1)
+                        break;
+                    for (i = 1; i < NV; i++)
+                        n[i] = h->fixed ? n[0] + iv[i]
+                                        : n[i - 1] + 2 + (root + iv[p[i]] - n[i - 1] - 2 + 240) % 12 + 12 * (o >> i & 1);
+                    if (n[3] > 82)
+                        continue;
+                    sum = n[0] + n[1] + n[2] + n[3];
+                    cost = 2 * (sum > 246 ? sum - 246 : 246 - sum);
+                    if (!h->fixed) {
+                        if (spread < WIDTHS)
+                            cost += 5 * (n[3] - n[0] > want ? n[3] - n[0] - want : want - n[3] + n[0]);
+                        else if (spread == DROP2 && !(n[0] + 12 > n[2] && n[0] + 12 < n[3] && n[3] - n[1] <= 12))
+                            cost += 1000;        /* (four close together, the second from the top an octave down) */
+                        else if (spread == WIDE && (n[1] - n[0] < 10 || n[3] - n[0] < 22))
+                            cost += 1000;
+                        else if (spread == LOWROOT)
+                            cost += 8 * imax(0, n[0] - 50) + (n[1] - n[0] < 7 ? 60 : 0);
+                        if (n[1] - n[0] < 5 && n[0] < 52)
+                            cost += 12;          /* (low and close is mud) */
+                    }
+                    if (h->pin && iv[p[0]] != iv[0])
+                        cost += 2000;
+                    if (!from)
+                        cost += iv[p[0]] % 12 ? 40 : 0;      /* the first one stands on its root */
+                    for (i = 0; from && i < NV; i++)
+                        cost += 4 * (n[i] > from[i] ? n[i] - from[i] : from[i] - n[i]);
+                    if (cost < best) {
+                        best = cost;
+                        for (i = 0; i < NV; i++)
+                            to[i] = (uint8_t)n[i];
+                    }
+                }
+            }
+}
+
+static int hold_on(void) { return st.keys[3] == 1 || (st.keys[3] == 2 && st.ip[st.inst].arp[0]); }
+
+static int ahead;                                /* ms until the beat a chord is struck for (chords_beat) */
+static void let_go(int key_too)                  /* the notes sent, taken back */
+{
+    int v;
+    if (C.key >= 0)
+        for (v = 0; v < NV; v++)
+            eng_post_off(C.out[v], ahead);
+    if (key_too && C.n && EVN(C.n - 1)->off == HELD)
+        EVN(C.n - 1)->off = now;
+    C.key = -1;
+    if (key_too)
+        C.latched = 0;
+}
+void chords_stop(void)
+{
+    if (C.latched)
+        eng_post(EV_UNLATCH, 0);
+    let_go(1);
+}
+void chords_init(void)
+{
+    C.on = C.hide = C.latched = C.crab = 0;
+    C.key = -1;
+    C.pos = -1;
+    C.alt = 0;
+    C.n = 0;
+    C.k[0] = SEVENTH;
+    C.k[1] = 6;
+    C.k[2] = 25;
+    C.k[3] = 0;
+}
+void chords_move(void)
+{
+    const ChEv *e = EVN(C.n - 1);
+    int shift, up, i;
+    if (C.key < 0 || !C.n)
+        return;
+    shift = 12 * (e->grp + st.octave) + opt[OPT_TRANS] - TRANS_MID;
+    up = e->n[0] + shift > C.out[0];             /* (the highest first going up: none lands on one still held) */
+    for (i = 0; i < NV; i++) {
+        int v = up ? NV - 1 - i : i, n = iclamp(e->n[v] + shift, 0, 127);
+        eng_post_move(C.out[v], n, e->vel);
+        C.out[v] = (uint8_t)n;
+    }
+}
+
+static f32 note_y(const ChEv *e, int v) { return 122.0f - ((f32)e->n[v] - 61.0f) * SEMI - 7.0f * (f32)e->grp; }
+static f32 strand_y(const ChEv *e, int v, f32 age) { return lerpf(e->from[v], note_y(e, v), smooth01(age / 0.5f)); }
+
+static int order_n(const char *o) { int n = 0; while (o[n]) n++; return n; }
+
+/* what would follow: the next in the set's order, and what else goes well after the last */
+static void suggest(void)
+{
+    const Set *s = set_of();
+    int n = order_n(s->order), i, j, k, deg = C.n ? EVN(C.n - 1)->deg : 0;
+    Chord h;
+    for (k = 0; k < 3; k++) {
+        int b = FREE, fit = -1;
+        if (k == 0 && n)
+            b = s->order[(C.pos + 1) % n] - '1';
+        else if (k == 0 && !C.n)
+            b = 0;
+        else if (s->at != FREE)
+            for (i = 0; i < 7; i++) {
+                for (j = 0; j < k && C.next[j] != i; j++)
+                    ;
+                if (j == k && i != deg && FIT[(deg + s->at) % 7][(i + s->at) % 7] > fit) {
+                    b = i;
+                    fit = FIT[(deg + s->at) % 7][(i + s->at) % 7];
+                }
+            }
+        C.next[k] = (uint8_t)b;
+        if (b != FREE) {
+            make(b, 0, &h);
+            C.nn[k] = h.nm;
+            if (k == 0 && C.n)
+                lead(&h, EVN(C.n - 1)->n, C.to);
+        }
+    }
+}
+
+static void strike(int key, int deg, int grp, int vel, int mod)
+{
+    ChEv *e = EVN(C.n), *was = C.n ? EVN(C.n - 1) : 0;
+    uint8_t from[NV];
+    Chord h;
+    int v, shift;
+    if (was) {
+        for (v = 0; v < NV; v++)
+            from[v] = was->n[v];
+        if (C.key >= 0 || C.latched || now - was->off < 60u)
+            was->off = now;                      /* (straight on: the strands run through) */
+    }
+    let_go(0);
+    C.latched = 0;
+    make(deg, mod, &h);
+    lead(&h, was ? from : 0, e->n);
+    e->kind = (uint8_t)h.kind;
+    e->nm = h.nm;
+    e->t = now;
+    e->off = HELD;
+    e->deg = (uint8_t)deg;
+    e->mod = (uint8_t)mod;
+    e->grp = (int8_t)grp;
+    e->vel = (uint8_t)vel;
+    for (v = 0; v < NV; v++)
+        e->from[v] = was && was->off == now ? strand_y(was, v, (f32)imin((int)(now - was->t), 1000) * 0.001f) : note_y(e, v);
+    shift = 12 * (grp + st.octave) + opt[OPT_TRANS] - TRANS_MID;
+    for (v = 0; v < NV; v++) {
+        int late = st.ip[st.inst].arp[0] ? 0 : v * C.k[2] * 80 / 100;        /* ms (the ARP does its own) */
+        C.out[v] = (uint8_t)iclamp(e->n[v] + shift, 0, 127);
+        eng_post_chord(C.out[v], vel, ahead + late, v > 0);
+    }
+    C.key = (int8_t)key;
+    C.n++;
+    suggest();
+    if (EGGS_ON) {                               /* the darkest chord there is has it out; a dominant, sometimes, its eyes */
+        if (e->kind == K_DIM && C.crab != 2) {
+            C.crab = 2;
+            C.crab_t = now;
+        } else if (e->kind == K_DOM && !C.crab && rng_next(&C.rng) % 3u == 0) {
+            C.crab = 1;
+            C.crab_t = now;
+        }
+    }
+}
+static void again(int mod)                       /* the chord held, there and then, as it is now */
+{
+    const ChEv *e = EVN(C.n - 1);
+    strike(C.key, e->deg, e->grp, e->vel, mod);
+}
+
+/* C# and D#: one back or on in the set's order. Without one, D# takes what follows best, C# the last but one. */
+static int stepping(int key) { return key == 8 || key == 20 ? -1 : key == 10 || key == 22 ? 1 : 0; }
+static void step_key(int key, int vel)
+{
+    const char *o = set_of()->order;
+    int n = order_n(o), dir = stepping(key), deg = 0;
+    if (n) {
+        C.pos = (int8_t)(C.pos < 0 ? 0 : (C.pos + dir + n) % n);
+        deg = o[(int)C.pos] - '1';
+    } else if (dir > 0 && C.n)
+        deg = C.next[0];
+    else if (C.n > 1)
+        deg = EVN(C.n - 2)->deg;
+    strike(key, deg, key > 19, vel, C.alt);
+}
+
+void chords_key(int key, int down, int vel)
+{
+    int w, note = (key + 5) % 12, mod = note == 6 ? MOD_FLIP : note == 8 ? MOD_SEVENTH : note == 10 ? MOD_SUS : 0;
+    if (mod) {
+        C.alt = (uint8_t)(down ? C.alt | mod : C.alt & ~mod);
+        if (down && C.key >= 0)
+            again(EVN(C.n - 1)->mod ^ mod);      /* (struck again, it is taken back) */
+        return;
+    }
+    if (!down) {
+        if (key != C.key)
+            return;
+        if (hold_on()) {
+            let_go(0);
+            C.latched = 1;
+        } else
+            let_go(1);
+        return;
+    }
+    if (stepping(key)) {
+        C.beats = 0.0f;
+        C.beat_was = eng_beat();
+        step_key(key, vel);
+        return;
+    }
+    for (w = 0; w < 16 && WHITE[w] != key; w++)
+        ;
+    if (w < 16) {
+        const char *o = set_of()->order;
+        int n = order_n(o), i, deg = (w + 3) % 7;
+        for (i = 1; i <= n; i++)                 /* played by hand, the order goes on from wherever that is in it */
+            if (o[(C.pos + i) % n] - '1' == deg) {
+                C.pos = (int8_t)((C.pos + i) % n);
+                break;
+            }
+        strike(key, deg, w < 4 ? -1 : w < 11 ? 0 : 1, vel, C.alt);
+    }
+}
+
+/* C# or D# held: the next every bar, on the engine's own beat (so with the loop, and with CLOCK IN) */
+void chords_beat(f32 beat)
+{
+    f32 d = fractf(beat - C.beat_was + 1.0f), bar = (f32)seq_bar_ticks() * (1.0f / 96.0f), left;
+    C.beat_was = beat;
+    if (C.key < 0 || !stepping(C.key) || d > 0.5f)           /* (more than half: it was set back) */
+        return;
+    C.beats += d;
+    left = (bar - C.beats) * 60000.0f / (f32)iclamp(st.glo[0], 40, 240);
+    if (left < 60.0f) {                          /* (a frame or two before: the engine strikes it on the beat) */
+        C.beats -= bar;
+        ahead = (int)maxf(left, 0.0f);
+        step_key(C.key, EVN(C.n - 1)->vel);
+        ahead = 0;
+    }
+}
+
+int chords_toggle(void)
+{
+    chords_stop();
+    C.on ^= 1;
+    C.hide = 0;
+    C.alt = 0;
+    C.pos = -1;
+    suggest();
+    return C.on;
+}
+
+static const uint8_t KMAX[4] = {NCOLOR - 1, NSPREAD - 1, 100, NSET - 1};
+const char *chords_knob(int i, int *v, int *max, const char **text)
+{
+    static const char *const N[4] = {"COLOR", "SPREAD", "STRUM", "SET"}, *const SP[3] = {"DROP 2", "WIDE", "LOW ROOT"};
+    static const char *const Z[NCOLOR] = {"POWER", "TRIADS", "SUS 2", "SUS 4", "ADD 9", "SIXTHS", "SEVENTHS", "SHELLS", "NINTHS",
+                                          "ELEVENTHS", "FOURTHS", "FIFTHS"};
+    i &= 3;
+    *v = C.k[i];
+    *max = KMAX[i];
+    *text = i == 0 ? Z[C.k[0]] : i == 3 ? set_of()->name : i == 1 && C.k[1] >= WIDTHS ? SP[C.k[1] - WIDTHS] : 0;
+    return N[i];
+}
+void chords_turn(int i, int v)
+{
+    i &= 3;
+    v = iclamp(v, 0, KMAX[i]);
+    if (v == C.k[i])
+        return;
+    C.k[i] = (uint8_t)v;
+    if (i == 3)
+        C.pos = -1;                              /* (the chord held goes on; the next is the new set's) */
+    if (i == 0 && C.key >= 0)
+        again(EVN(C.n - 1)->mod);                /* the chord in hand takes its new colour there and then */
+    else
+        suggest();
+}
+
+/* the panel's keys: 1 lit (the one down, and what would follow best), 0 the two other good ones */
+uint32_t chords_leds(int lit)
+{
+    uint32_t m = 0;
+    int w;
+    for (w = 0; w < 16; w++) {
+        int d = (w + 3) % 7;
+        if (lit ? d == C.next[0] && (C.n || (w >= 4 && w < 11)) : C.n && (d == C.next[1] || d == C.next[2]) && d != C.next[0])
+            m |= 1u << WHITE[w];                 /* (the first, to start from: in the middle alone) */
+    }
+    if (!lit)
+        m |= 1u << 10 | 1u << 22;                /* D#: on from here */
+    if (C.key >= 0)
+        m = lit ? m | 1u << C.key : m & ~(1u << C.key);
+    return m;
+}
+
+void chords_ink(uint8_t rgb[3])
+{
+    int c;
+    f32 u;
+    const uint8_t *a = st.ink[st.inst], *b = a;
+    if (!C.n) {
+        for (c = 0; c < 3; c++)
+            rgb[c] = a[c];
+        return;
+    }
+    b = INK[EVN(C.n - 1)->kind];
+    if (C.n > 1)
+        a = INK[EVN(C.n - 2)->kind];
+    u = smooth01((f32)imin((int)(now - EVN(C.n - 1)->t), 1000) * (1.0f / 160.0f));
+    for (c = 0; c < 3; c++)
+        rgb[c] = (uint8_t)(lerpf((f32)a[c], (f32)b[c], u) + 0.5f);
+}
+
+/* ---- names ----------------------------------------------------------------------------------- */
+/* the font has capitals only: the small m and the flat are drawn here */
+static f32 name_run(const Name *nm, f32 x, f32 y, f32 size, f32 w, f32 a, int draw)
+{
+    char r[3] = {"CDEFGAB"[nm->letter], 0, 0};
+    const char *q = nm->qual;
+    f32 s = size * 0.5f, x0 = x;
+    if (nm->acc > 0) r[1] = '#';
+    if (draw) g_text(x, y, r, size, w, a, 0);
+    x += g_text_w(r, size) + size * 0.2f;
+    if (nm->acc < 0) {
+        if (draw) {
+            f32 p[10];
+            p[0] = x; p[1] = y; p[2] = x; p[3] = y + size * 0.62f; p[4] = x + size * 0.27f; p[5] = y + size * 0.42f;
+            p[6] = x + size * 0.2f; p[7] = y + size * 0.3f; p[8] = x; p[9] = y + size * 0.36f;
+            g_poly(p, 5, 0, w * 0.85f, a);
+        }
+        x += size * 0.42f;
+    }
+    if (*q == 'm') {
+        if (draw) {
+            f32 b = y + size, t = b - s, u = maxf(size * 0.2f, 3.0f), c = size * 0.09f, p[14], k[10];
+            p[0] = x; p[1] = b; p[2] = x; p[3] = t; p[4] = x; p[5] = t + c; p[6] = x + c; p[7] = t; p[8] = x + u - c; p[9] = t;
+            p[10] = x + u; p[11] = t + c; p[12] = x + u; p[13] = b;
+            k[0] = x + u; k[1] = t + c; k[2] = x + u + c; k[3] = t; k[4] = x + 2.0f * u - c; k[5] = t; k[6] = x + 2.0f * u; k[7] = t + c;
+            k[8] = x + 2.0f * u; k[9] = b;
+            g_poly(p, 7, 0, w, a);
+            g_poly(k, 5, 0, w, a);
+        }
+        x += 2.0f * maxf(size * 0.2f, 3.0f) + size * 0.22f;
+        q++;
+    }
+    if (*q) {
+        if (draw) g_text(x, y, q, s, w * 0.85f, a, 0);
+        x += g_text_w(q, s);
+    } else
+        x -= size * 0.2f;
+    if (nm->bass != NOBASS) {                    /* over another note: C/B */
+        Name b = {nm->bass, NOBASS, nm->bass_acc, 0, ""};
+        x += *q ? 0.0f : size * 0.2f;
+        if (draw) g_text(x, y, "/", s, w * 0.85f, a, 0);
+        x += g_text_w("/", s) + s * 0.25f;
+        x += name_run(&b, x, y, s, w * 0.85f, a, draw);
+    }
+    return x - x0;
+}
+static void name(const Name *nm, f32 x, f32 y, f32 size, f32 w, f32 a, int align)    /* align 1: x its middle, 2: its right end */
+{
+    f32 l = name_run(nm, 0.0f, 0.0f, size, w, a, 0);
+    if (align == 2 && l > 44.0f) {               /* (a long one stays off the strands) */
+        size *= 44.0f / l;
+        l = 44.0f;
+    }
+    if (a > 0.01f)
+        name_run(nm, align == 1 ? x - l * 0.5f : align == 2 ? x - l : x, y, size, w, a, 1);
+}
+
+/* ---- the water --------------------------------------------------------------------------------- */
+static f32 T, veil;                                /* seconds, for what only goes round; how far the picture is dimmed */
+static f32 foam;
+#define sea h1_scratch                           /* each row's water's edge now, */
+#define wet (h1_scratch + FB_H)                  /* and how far up its sand is wet */
+typedef char the_scratch_holds_the_shore[H1_SCRATCH_N >= 2 * FB_H ? 1 : -1];
+
+static f32 secs(uint32_t t) { return (f32)(int32_t)(now - t) * 0.001f; }
+static f32 hs(uint32_t x) { x = x * 2654435761u; x ^= x >> 15; x *= 2246822519u; x ^= x >> 13; return (f32)(x >> 8) * (1.0f / 16777216.0f); }
+/* a run of one row's pixels, straight into the picture: the shore is a few of these a row */
+static void span(int y, f32 x0, f32 x1, f32 a)
+{
+    uint8_t *row = &g_fb[y * FB_W];
+    int xa, xb, x, v = (int)(sat(a * veil) * 255.0f);
+    x0 = maxf(x0, 0.0f);
+    x1 = minf(x1, (f32)FB_W);
+    if (x1 <= x0 || v < 1)
+        return;
+    xa = (int)x0;
+    xb = (int)x1;
+    x = (int)((f32)v * (1.0f - (x0 - (f32)xa)));
+    if (xa < FB_W && row[xa] < x) row[xa] = (uint8_t)x;
+    for (x = xa + 1; x < xb; x++)
+        if (row[x] < v) row[x] = (uint8_t)v;
+    x = (int)((f32)v * (x1 - (f32)xb));
+    if (xb > xa && xb < FB_W && row[xb] < x) row[xb] = (uint8_t)x;
+}
+
+/* how much a chord still sounds in the picture, at so many ms after it was struck */
+static f32 sound(const ChEv *e, uint32_t t) { return e->off == HELD || (int32_t)(t - e->off) < 0 ? 1.0f : exp2fx(-(f32)(t - e->off) * 0.006f); }
+
+static f32 reach(f32 a) { return a <= 0.0f ? 0.0f : a < TURN ? ease_out(a / TURN) : 1.0f - smooth01((a - TURN) / (GONE - TURN)); }
+static f32 ragged(int i, f32 y)                  /* every wave its own outline, 0..1 */
+{
+    f32 k = hs((uint32_t)i * 77u + 5u);
+    return 0.5f + 0.27f * sin_turns(y / 97.0f + k) + 0.15f * sin_turns(y / 41.0f + k * 3.1f) + 0.08f * sin_turns(y / 19.0f + k * 7.7f);
+}
+static f32 tongues(const ChEv *e, f32 y)         /* 1 where a strand of it comes in, 0 between them */
+{
+    f32 s = 0.0f;
+    int v;
+    for (v = 0; v < NV; v++) {
+        f32 d = (y - note_y(e, v)) * (1.0f / 8.5f);
+        if (d > -2.6f && d < 2.6f)
+            s = maxf(s, exp2fx(-d * d));
+    }
+    return s;
+}
+
+/* The shore. Its edge is worked out every fourth row and drawn straight between. */
+static void shore(void)
+{
+    int w[4], nw = 0, here = -1, i, y, j;
+    f32 feed = 0.0f;
+    uint32_t th = now - (uint32_t)(TRAVEL * 1000.0f);
+    foam = 0.0f;
+    for (i = (int)C.n - 1; i >= FIRST; i--) {
+        f32 a = secs(EVN(i)->t) - TRAVEL;
+        if (a <= 0.0f)
+            continue;
+        if (here < 0) {
+            here = i;
+            feed = sound(EVN(i), th);
+        }
+        if (a < GONE + 3.0f && nw < 4) {
+            w[nw++] = i;
+            foam = maxf(foam, (0.5f + 0.5f * (f32)EVN(i)->vel / 127.0f) * (1.0f - sat((a - 0.5f) / 2.0f)));
+        }
+    }
+    for (y = 0; y < FB_H + 4; y += 4) {
+        f32 fy = (f32)y, base = SHORE + 2.5f * sin_turns(fy / 190.0f + 0.1f) + sin_turns(fy / 53.0f + T * 0.06f), up, dry = 0.0f;
+        up = 3.0f + 2.5f * sin_turns(T / 2.9f + fy / 420.0f) + 1.5f * sin_turns(T / 1.7f - fy / 260.0f);     /* lapping, always */
+        if (here >= 0 && feed > 0.02f)
+            up += feed * tongues(EVN(here), fy) * (4.0f + 1.5f * sin_turns(T / 1.3f + fy / 80.0f));
+        for (i = 0; i < nw; i++) {
+            const ChEv *e = EVN(w[i]);
+            f32 a = secs(e->t) - TRAVEL, far = RUN * (0.35f + 0.65f * (f32)e->vel / 127.0f) * (0.3f + 0.3f * ragged(w[i], fy) + 0.4f * tongues(e, fy));
+            up = maxf(up, far * reach(a));
+            dry = maxf(dry, a > TURN ? far * sat(1.0f - (a - TURN) / 4.5f) : 0.0f);
+        }
+        i = imin(y, FB_H - 1);
+        sea[i] = base - up;
+        wet[i] = base - maxf(dry, up);
+        if (y)
+            for (j = y - 3; j < i; j++) {
+                f32 u = (f32)(j - y + 4) / (f32)(i - y + 4);
+                sea[j] = lerpf(sea[y - 4], sea[i], u);
+                wet[j] = lerpf(wet[y - 4], wet[i], u);
+            }
+    }
+    for (y = 0; y < FB_H; y++) {                 /* the shallows, darker to the right */
+        uint8_t *row = &g_fb[y * FB_W];
+        f32 v0 = 61.0f * veil, slope = v0 / (68.0f + 3.0f * sin_turns((f32)y / 90.0f + T * 0.05f));
+        int x = imax(0, (int)sea[y]), v = (int)(v0 * 256.0f), dv = (int)(slope * 256.0f);
+        for (; v > 0 && x < FB_W; x++, v -= dv)
+            row[x] = (uint8_t)(v >> 8);
+        if ((y & 15) == 0)
+            G_POLL();
+    }
+}
+
+static void sand(void)                           /* over what ran past the water's edge */
+{
+    int y, x, i;
+    for (y = 0; y < FB_H; y++) {
+        uint8_t *row = &g_fb[y * FB_W];
+        for (x = 0; x < (int)sea[y]; x++)
+            row[x] = 0;
+        span(y, wet[y], sea[y], 0.17f);          /* wet, it shines */
+    }
+    for (i = 0; i < 230; i++) {
+        int gx = (int)(59.0f * hs((uint32_t)i)), gy = (int)(239.0f * hs((uint32_t)i + 1000u)), v = (int)(veil * (50.0f + 60.0f * hs((uint32_t)i + 3000u)));
+        if ((f32)gx < sea[gy] - 1.0f && g_fb[gy * FB_W + gx] < v)
+            g_fb[gy * FB_W + gx] = (uint8_t)v;
+    }
+    G_POLL();
+}
+
+static void surf(void)                           /* foam, bubbles, spray */
+{
+    int y, i, v, w;
+    for (y = 0; y < FB_H; y++) {
+        f32 fy = (f32)y, lace = 0.5f + 0.5f * sin_turns(fy / 13.0f + 0.3f * sin_turns(fy / 37.0f) + T * 0.05f), f = maxf(foam, 0.25f) * (0.55f + 0.45f * lace);
+        span(y, sea[y], sea[y] + 2.0f + 10.0f * f * (0.4f + 0.6f * lace), 0.55f * f);
+        span(y, sea[y], sea[y] + 1.6f + 5.0f * f, 0.5f + 0.5f * f);
+    }
+    for (i = 0; i < 30; i++) {
+        uint32_t id = (uint32_t)i;
+        f32 fy = 236.0f * hs(id + 300u) + 2.0f * sin_turns(T * 0.2f + hs(id)), rr = 1.0f + 2.0f * hs(id + 90u);
+        g_ellipse(sea[iclamp((int)fy, 0, FB_H - 1)] + 7.0f + 26.0f * hs(id + 50u) * (0.4f + 0.6f * foam), fy, rr * 0.9f, rr * 1.3f, 1.0f, 0.12f + 0.6f * foam * hs(id + 70u));
+    }
+    for (w = (int)C.n - 1; w >= FIRST; w--) {    /* where each strand of it breaks */
+        const ChEv *e = EVN(w);
+        f32 a = secs(e->t) - TRAVEL, hit = 0.4f + 0.6f * (f32)e->vel / 127.0f;
+        if (a < 0.0f) continue;
+        if (a > 0.8f) break;
+        for (v = 0; v < NV; v++) {
+            f32 y0 = note_y(e, v);
+            g_glow(SHORE - 6.0f, y0, 20.0f, 0.55f * hit * (1.0f - a / 0.8f));
+            for (i = 0; i < 9; i++) {
+                uint32_t id = (uint32_t)(w * 400 + v * 40 + i);
+                f32 q = 0.5f + 0.34f * (hs(id) - 0.5f), sp = (35.0f + 75.0f * hs(id + 7u)) * hit;
+                g_disc(SHORE - 2.0f + sp * cos_turns(q) * a, y0 + sp * sin_turns(q) * a - 22.0f * a + 85.0f * a * a, 0.5f + 1.9f * (1.0f - a / 0.8f) * hs(id + 3u), 1.0f - a / 0.8f);
+            }
+        }
+    }
+}
+
+/* ---- who is about -------------------------------------------------------------------------------- */
+#define CRAB_STAYS 2.9f
+#define CRAB_LOOKS 1.5f
+static void crab(f32 dt)                         /* as big as the sandpiper is */
+{
+    f32 a, up, to = 40.0f, y0 = 203.0f, y, d, out, look = 0.5f * sin_turns(T * 0.45f), cx;
+    int i, k;
+    if (!C.crab)
+        return;
+    a = secs(C.crab_t) - 0.5f;
+    up = C.crab == 2 ? smooth01(a / 0.45f) * (1.0f - smooth01((a - CRAB_STAYS) / 0.35f))
+                     : 0.42f * smooth01(a / 0.3f) * (1.0f - smooth01((a - CRAB_LOOKS) / 0.2f));
+    if (a > CRAB_STAYS + 0.4f)
+        C.crab = 0;
+    if (up < 0.01f)
+        return;
+    out = sat((up - 0.6f) * 2.5f);
+    for (i = 194; i < 210; i++)
+        to = minf(to, sea[i] - 11.0f);
+    to = maxf(to - 7.0f + 7.0f * out * sin_turns(T * 0.55f), 9.0f);          /* sideways, up and down its patch */
+    d = clampf(to - C.crab_x, -35.0f * dt, 35.0f * dt) * out;
+    cx = C.crab_x += d;
+    C.crab_legs = fractf(C.crab_legs + absf(d) * 0.2f);
+    y = y0 + 8.0f * (1.0f - up);
+    g_mode(G_PAINT);
+    g_ellipse(cx, y, 6.0f, 4.2f, 0.0f, 0.0f);
+    g_mode(G_MAX);
+    for (k = -1; k <= 1; k += 2) {
+        f32 s1 = (f32)k, wave = out * (0.5f + 0.5f * sin_turns(T / 0.6f + (k > 0 ? 0.0f : 0.5f))), ax = cx + s1 * 6.2f, ay = y - 2.0f - 3.4f * wave;
+        for (i = 0; i < 3 && up > 0.5f; i++) {
+            f32 s = 0.9f * sin_turns(C.crab_legs + (f32)i * 0.33f + (k > 0 ? 0.5f : 0.0f)), lx = cx + s1 * (2.6f + 1.2f * (f32)i);
+            g_line(lx, y + 1.4f, lx + s1 * 1.4f + s, y + 4.6f - 0.5f * (f32)i, 0.9f, 0.7f);
+        }
+        if (up > 0.5f) {                         /* an arm, and its claw, open and shut */
+            g_line(cx + s1 * 3.8f, y - 0.6f, ax, ay, 1.1f, 0.85f);
+            g_line(ax, ay, ax - s1 * 0.9f, ay - 2.4f, 1.2f, 1.0f);
+            g_line(ax, ay, ax + s1 * (0.8f + 0.9f * wave), ay - 2.2f, 1.2f, 1.0f);
+        }
+        g_line(cx + s1 * 1.6f, y - 2.0f, cx + s1 * 1.8f, y - 4.0f, 0.9f, 0.9f);
+        g_disc(cx + s1 * 1.8f + look * (1.0f - out), y - 4.6f, 1.15f, 1.0f);
+    }
+    g_ellipse(cx, y, 4.6f, 2.8f, 0.0f, 0.95f);
+    if (up < 0.98f) {                            /* what is still under the sand (and not a pixel of the sea) */
+        for (i = 0; i < 11; i++) {
+            int ry = (int)(y0 + 3.0f - 2.0f * (1.0f - up)) + i, x, x1 = imin((int)cx + 10, (int)sea[ry] - 1);
+            for (x = imax(0, (int)cx - 10); x < x1; x++)
+                g_fb[ry * FB_W + x] = 0;
+        }
+        for (i = -3; i <= 3; i++)                /* the heap it comes up through */
+            g_disc(cx + 1.8f * (f32)i, y0 + 3.0f - 0.12f * (f32)(9 - i * i) + 1.4f * hs((uint32_t)(i + 40)), 0.7f, 0.6f * sat(3.0f * (1.0f - up)));
+    }
+}
+
+static void bird(f32 dt)                         /* after the water as it draws back, off when the crab is out */
+{
+    f32 by = 222.0f + 5.0f * sin_turns(T * 0.06f), to = 99.0f, d, face, peck, s1, hx, hy, bx;
+    int y, away = C.crab == 2 && secs(C.crab_t) > 0.7f;
+    C.bird_air = sat(C.bird_air + (away ? dt : -dt) * (1.0f / 1.7f));
+    if (C.bird_air >= 1.0f)
+        return;
+    for (y = (int)by - 8; y < (int)by + 9; y++)
+        to = minf(to, sea[iclamp(y, 0, FB_H - 1)]);
+    to = maxf(to - 12.0f, 8.0f);
+    if (C.bird_air > 0.0f) {                     /* up over the beach and out of the top, or down again */
+        f32 air = C.bird_air, flap = sin_turns(T * 5.5f), x = C.bird_x + 13.0f * sin_turns(air * 0.8f), yy = by - 4.0f - 236.0f * air * (0.35f + 0.65f * air), w = 8.5f;
+        int k;
+        g_mode(G_PAINT);
+        g_ellipse(x, yy, 7.0f, 4.5f, 0.0f, 0.0f);
+        g_mode(G_MAX);
+        g_ellipse(x, yy, 5.2f, 2.6f, 0.0f, 0.95f);
+        g_disc(x + 5.0f, yy - 1.8f, 2.2f, 0.95f);
+        g_line(x + 6.5f, yy - 1.6f, x + 10.5f, yy - 0.8f, 1.1f, 0.9f);
+        g_line(x - 4.0f, yy, x - 8.5f, yy + 1.0f, 1.6f, 0.8f);
+        for (k = 0; k < 2; k++) {
+            f32 o = (f32)k * 2.5f - 1.0f, a = k ? 1.0f : 0.6f;
+            g_line(x + o, yy - 1.0f, x + o - 2.5f, yy - 1.0f - w * 0.6f * flap, 2.6f, a);
+            g_line(x + o - 2.5f, yy - 1.0f - w * 0.6f * flap, x + o - 6.0f, yy - 1.0f - w * 1.15f * flap, 1.7f, a);
+        }
+        return;
+    }
+    d = (to - C.bird_x) * minf(1.0f, dt * (to < C.bird_x ? 12.0f : 2.8f));
+    bx = C.bird_x += d;
+    C.step = fractf(C.step + minf(absf(d) * 0.2f, 0.24f));
+    face = d < -5.0f * dt ? -1.0f : 1.0f;
+    peck = absf(d) < 5.0f * dt ? 2.5f * sat(sin_turns(T * 1.4f) * 3.0f - 1.5f) : 0.0f;
+    s1 = 2.4f * sin_turns(C.step);
+    hx = bx + 4.6f * face; hy = by - 4.0f + peck;
+    g_mode(G_PAINT);
+    g_ellipse(bx, by, 6.6f, 4.6f, 0.0f, 0.0f);
+    g_disc(hx, hy, 3.6f, 0.0f);
+    g_mode(G_MAX);
+    g_line(bx - 0.8f, by + 2.0f, bx - 0.8f + s1, by + 7.0f, 1.1f, 0.8f);
+    g_line(bx + 0.8f, by + 2.0f, bx + 0.8f - s1, by + 7.0f, 1.1f, 0.8f);
+    g_ellipse(bx, by, 5.0f, 3.1f, 0.0f, 0.95f);
+    g_line(bx - 3.6f * face, by - 0.4f, bx - 7.0f * face, by + 0.4f, 1.7f, 0.8f);
+    g_disc(hx, hy, 2.4f, 0.95f);
+    g_line(hx + 2.0f * face, hy + 0.3f, hx + 5.8f * face, hy + 1.3f + peck, 1.1f, 0.9f);
+}
+
+/* ---- the river ------------------------------------------------------------------------------------- */
+static void words(int still)
+{
+    const ChEv *e = C.n ? EVN(C.n - 1) : 0;
+    f32 a = e ? secs(e->t) : 0.0f, open, mid;
+    int i;
+    if (!e) {
+        g_text(136.0f, 104.0f, "PLAY A", 15.0f, 2.0f, 0.9f, 1);
+        g_text(136.0f, 128.0f, "WHITE KEY", 15.0f, 2.0f, 0.9f, 1);
+        g_text(136.0f, 160.0f, set_of()->name, 10.0f, 1.3f, 0.6f, 1);
+        return;
+    }
+    name(&e->nm, 120.0f, still ? 90.0f : 14.0f - 3.0f * exp2fx(-minf(a, 9.0f) * 7.0f), still ? 44.0f : 28.0f, still ? 4.4f : 3.0f, 1.0f, 1);
+    open = still ? 1.0f : smooth01((a - 0.25f) / 0.4f);
+    mid = still ? 170.0f : 122.0f - (0.5f * ((f32)C.to[0] + (f32)C.to[3]) - 61.0f) * SEMI;
+    for (i = 0; i < 3; i++) {
+        f32 size = i ? 10.0f : 14.0f;
+        if (C.next[i] == FREE)
+            continue;
+        name(&C.nn[i], still ? 120.0f + (i == 1 ? -70.0f : i ? 70.0f : 0.0f) : 236.0f, mid - size * 0.5f + (still || !i ? 0.0f : i == 1 ? -52.0f : 52.0f),
+             size, i ? 1.2f : 1.7f, open * (i ? 0.45f : 1.0f), still ? 1 : 2);
+    }
+}
+
+static void strands(void)
+{
+    int e = (int)C.n - 1, v, x, i;
+    f32 yp[NV] = {0}, drift = 0.9f * sin_turns(T * 0.3f);
+    uint8_t ended[NV] = {0};
+    for (x = (int)NOWX; x > 10 && e >= FIRST; x--) {
+        uint32_t t = now - (uint32_t)((NOWX - (f32)x) * (1000.0f / SPEED));
+        const ChEv *c;
+        f32 age, lv, up, top = 0.0f, bot = 0.0f;
+        while (e >= FIRST && (int32_t)(t - EVN(e)->t) < 0) {
+            e--;
+            for (v = 0; v < NV; v++) yp[v] = 0.0f;
+        }
+        if (e < FIRST) break;
+        c = EVN(e);
+        lv = sound(c, t);
+        if (lv < 0.03f) {
+            for (v = 0; v < NV; v++) yp[v] = 0.0f;
+            continue;
+        }
+        age = minf((f32)(t - c->t) * 0.001f, 20.0f);
+        up = smooth01(age / 0.18f);
+        for (v = 0; v < NV; v++) {
+            f32 y = strand_y(c, v, age) + drift, hw, q, a, lo, hi;
+            if (!v) bot = y;
+            top = y;
+            hw = lv * (2.6f + 0.4f * (f32)(3 - v) + (1.0f + 2.4f * (f32)c->vel / 127.0f) * up * exp2fx(-age * 2.2f));
+            q = ((f32)x - sea[iclamp((int)y, 0, FB_H - 1)]) / 34.0f;       /* the last of it: it spreads, and thins to foam */
+            if (q <= 0.0f || ended[v]) {
+                ended[v] = 1;
+                continue;
+            }
+            q = smooth01(q);
+            a = (0.3f + 0.7f * q) * (0.35f + 0.65f * lv);
+            hw *= 1.0f + 1.7f * (1.0f - q);
+            if (yp[v] == 0.0f) yp[v] = y;
+            lo = minf(y, yp[v]); hi = maxf(y, yp[v]);
+            g_vspan(x, lo - hw * 1.1f - 3.0f, hi + hw * 1.1f + 3.0f, 0.19f * a);
+            g_vspan(x, lo - hw * 0.9f - 1.2f, hi + hw * 0.9f + 1.2f, 0.32f * a);
+            g_vspan(x, lo - hw * 0.5f, hi + hw * 0.5f, (v == 0 || v == 3 ? 0.95f : 0.8f) * a);
+            yp[v] = y;
+        }
+        if ((f32)x > SHORE - 6.0f)
+            g_vspan(x, top, bot, 0.13f * lv);
+    }
+    if (C.n) {                                   /* the heads, where the notes are now, and the way on */
+        const ChEv *c = EVN(C.n - 1);
+        f32 lv = sound(c, now), a0 = minf(secs(c->t), 20.0f), open = smooth01((a0 - 0.25f) / 0.4f), hit = 0.45f + 0.55f * (f32)c->vel / 127.0f;
+        for (v = 0; v < NV; v++) {
+            f32 a = a0 - 0.0008f * (f32)(v * C.k[2]), pop = a > 0.0f ? exp2fx(-a * 5.0f) : 0.0f, y = strand_y(c, v, a0) + drift, y1 = 122.0f - ((f32)C.to[v] - 61.0f) * SEMI, px, py;
+            if (lv > 0.03f) {
+                g_glow(NOWX, y, 13.0f + 9.0f * pop * hit, (0.3f + 0.4f * pop) * lv);
+                g_disc(NOWX, y, (3.6f + 2.6f * pop * hit) * sat(lv * 1.5f), 1.0f);
+            }
+            if (a > 0.0f && a < 0.8f)
+                g_ring(NOWX, y, 6.0f + 24.0f * hit * ease_out(a / 0.8f), 1.3f, (1.0f - a / 0.8f) * 0.65f);
+            px = NOWX + 7.0f; py = y;
+            for (i = 1; i <= 6 && open > 0.02f; i++) {
+                f32 w = (f32)i / 6.0f, qx = NOWX + 7.0f + 19.0f * open * w, qy = lerpf(y, y1, smooth01(w));
+                g_line(px, py, qx, qy, 1.4f, open * (0.55f - 0.4f * w));
+                px = qx; py = qy;
+            }
+        }
+    }
+}
+
+static void swells(void)                         /* each change going by: dots, that rise into a swell as it nears the beach */
+{
+    int i, j;
+    for (i = (int)C.n - 1; i >= FIRST; i--) {
+        const ChEv *e = EVN(i);
+        f32 cx = NOWX - secs(e->t) * SPEED, u = smooth01((SHORE + 52.0f - cx) / 46.0f), big = 0.4f + 0.6f * (f32)e->vel / 127.0f;
+        if (cx < SHORE - 2.0f) break;
+        for (j = 0; j < 14; j++)
+            g_disc(cx, 54.0f + (f32)j * 11.5f, 0.8f, 0.3f * (1.0f - u));
+        for (j = 0; j < FB_H && u > 0.02f; j++) {
+            f32 r = ragged(i, (f32)(j & ~3)), x = cx + 5.0f * (r - 0.5f);
+            span(j, x, x + (2.0f + 6.0f * r) * u * big + 3.0f, 0.3f * u * big);
+            span(j, x, x + 1.0f + 1.2f * u * big, 0.75f * u * big);
+        }
+        /* its name under it, while there is room before the next */
+        if (i == (int)C.n - 1 || NOWX - secs(EVN(i + 1)->t) * SPEED - cx > 40.0f)
+            name(&e->nm, cx - 2.0f, 219.0f, 11.0f, 1.3f, sat((cx - SHORE - 8.0f) / 22.0f) * (i == (int)C.n - 1 ? 0.95f : 0.55f), 0);
+        G_POLL();
+    }
+}
+
+void chords_draw(f32 dt, f32 dim, int still)
+{
+    int i;
+    T = (f32)(now & 0x3FFFFFu) * 0.001f;
+    veil = dim;
+    if (still) {
+        words(1);
+        return;
+    }
+    shore();
+    for (i = 0; i < 22; i++) {                   /* what floats on it */
+        f32 s = fractf((f32)i * 0.618f), fx = NOWX - (NOWX - SHORE) * fractf(T * SPEED * (0.75f + 0.35f * s) / (NOWX - SHORE) + (f32)i * 0.377f);
+        g_line(fx, 62.0f + 130.0f * s, fx + 3.0f + 5.0f * s, 62.0f + 130.0f * s, 1.0f, 0.3f * sat((fx - SHORE) / 20.0f));
+    }
+    swells();
+    strands();
+    sand();
+    surf();
+    crab(dt);
+    bird(dt);
+    words(0);
+}
+
+/* every frame, shown or not: HOLD switched off lets go; what came long ago stays ten minutes old, so the clock can go round */
+void chords_frame(uint32_t ms)
+{
+    int i;
+    now = ms;
+    for (i = FIRST; i < (int)C.n; i++) {
+        ChEv *e = EVN(i);
+        if (now - e->t > 600000u) e->t = now - 600000u;
+        if (e->off != HELD && now - e->off > 600000u) e->off = now - 600000u;
+    }
+    if (C.latched && !hold_on() && C.n) {
+        EVN(C.n - 1)->off = now;
+        C.latched = 0;
+    }
+    if (C.n > NEV && C.n % NEV == 0 && C.n > 1000000u)
+        C.n = NEV;
+}

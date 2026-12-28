@@ -102,6 +102,8 @@ int lfo_div_ticks(int div)
 }
 static volatile f32 beat_out;
 
+f32 eng_beat(void) { return beat_out; }
+
 static f32 scope[SCOPE_N];
 static volatile uint32_t scope_w;
 
@@ -123,6 +125,15 @@ void eng_post_note(int on, int note, int vel, int from_midi)
 {
     post(((uint32_t)(on ? EV_NOTE_ON : EV_NOTE_OFF) << 8) | ((uint32_t)note & 127u) |
          ((uint32_t)iclamp(vel, 1, 127) << 16) | (from_midi ? 1u << 23 : 0u));
+}
+void eng_post_chord(int note, int vel, int ms, int after)
+{
+    post(((uint32_t)EV_CHORD << 8) | ((uint32_t)note & 127u) | (after ? 128u : 0u) | (uint32_t)iclamp(vel, 1, 127) << 16 |
+         (uint32_t)iclamp((ms + 1) / 2, 0, 255) << 24);
+}
+void eng_post_off(int note, int ms)
+{
+    post(((uint32_t)EV_NOTE_OFF << 8) | ((uint32_t)note & 127u) | (uint32_t)iclamp((ms + 1) / 2, 0, 255) << 24);
 }
 void eng_post_move(int from, int to, int vel)
 {
@@ -1054,6 +1065,46 @@ static void loop_tick(f32 dticks)
 }
 
 static int arp_recorded(void);
+/* CHORDS: a chord is recorded as one. Its first note snaps, and the others keep as far after it as they were struck */
+enum { CH_NONE, CH_FIRST, CH_AFTER };
+static int chord_now;                            /* what the note being taken is */
+static f32 chord_shift;                          /* ticks its first was moved */
+static int chord_took, chord_lay, chord_step;    /* it is in the take; on this layer; or in this step */
+static uint32_t chord_open[4];                   /* notes in the take from chords, whose ends are to come */
+
+/* its note comes in at t: an end of the same note put down after that (it was let go of late) is the one before's */
+static void chord_make_way(int note, int part, f32 t)
+{
+    int i;
+    for (i = nlev - 1; i >= 0 && (f32)lev[i].tick > t; i--)
+        if (lev[i].on == 0x80 && lev[i].note == note && lev[i].part == part && (f32)lev[i].tick <= loop_pos) {
+            LEv e = lev[i], *d;
+            for (nlev--; i < nlev; i++)
+                lev[i] = lev[i + 1];
+            e.tick = (uint16_t)t;
+            d = lev_insert(e.tick);
+            if (d)
+                *d = e;
+            return;
+        }
+}
+/* its note ends at t, and may have been moved to start later than that: then the end goes after it */
+static f32 chord_end(int note, int part, f32 t, f32 q)
+{
+    int i;
+    for (i = 0; i < nlev; i++)
+        if (lev[i].on == 0x81 && lev[i].note == note && lev[i].part == part) {
+            f32 d = (f32)lev[i].tick - t;
+            if (d < 0.0f)
+                d += loop_len;
+            if (d <= q) {
+                t += maxf(d + 6.0f, chord_shift);
+                return t >= loop_len ? t - loop_len : t;
+            }
+        }
+    return t;
+}
+
 static void loop_record(int note, int on, int vel)
 {
     static const f32 Q[3] = {0.0f, 24.0f, 48.0f};
@@ -1072,21 +1123,46 @@ static void loop_record(int note, int on, int vel)
         }
     } else if (!kept && nlev + nopen + 1 > NLEV)
         return;
+    if (on && q > 0.0f) {
+        if (chord_now != CH_AFTER)
+            chord_shift = (f32)ifloor(t / q + 0.5f) * q - t;
+        t += chord_shift;
+    } else if (on && chord_now != CH_AFTER)
+        chord_shift = 0.0f;
+    if (on && chord_now) {
+        if (chord_now == CH_FIRST)
+            chord_took = 0;
+        if (loop_state == LOOP_REC && !free_take && t >= loop_len)
+            return;                              /* (it is the beat after the take) */
+        if (loop_state == LOOP_PLAY && t >= 0.0f)
+            return;                              /* (the take closed under it: only what still falls before its end) */
+    }
+    if (on && chord_now == CH_AFTER)
+        t = (f32)ifloor(t + 0.5f);                /* (to the nearest tick: an even strum stays even) */
+    if (on && t >= loop_len)
+        t -= loop_len;
+    if (on && t < 0.0f)
+        t += loop_len;
     if (on && free_dub && free_first < 0.0f)
         free_first = loop_pos;
     if (on) {                                    /* (its note-off goes in where it did, whatever is in hand by then) */
         part = live_part();
-        lay = layers() ? layer_take() : 0;
+        lay = !layers() ? 0 : chord_now == CH_AFTER ? chord_lay : layer_take();
         rec_part[note] = (uint8_t)part;
         rec_lay[note] = (uint8_t)lay;
     } else {
         part = rec_part[note] ? rec_part[note] : live_part();
         lay = layer_of(rec_lay[note], part);     /* (a note-on from an earlier take: its layer may be another's now) */
     }
-    if (on && q > 0.0f) {
-        t = (f32)ifloor(t / q + 0.5f) * q;
-        if (t >= loop_len)
-            t -= loop_len;
+    if (on && chord_now) {
+        chord_took = 1;
+        chord_lay = lay;
+        chord_make_way(note, part, t);
+        chord_open[note >> 5] |= 1u << (note & 31);
+    } else if (chord_open[note >> 5] >> (note & 31) & 1u) {
+        chord_open[note >> 5] &= ~(1u << (note & 31));
+        if (!on && q > 0.0f)
+            t = chord_end(note, part, t, q);
     }
     if (kept) {                                  /* (the room it kept is the room it takes) */
         rec_open[note >> 5] &= ~(1u << (note & 31));
@@ -1585,6 +1661,9 @@ static void step_record(int note, int on, int vel)
             int i = step_at;
             if (step_acc > step_len(i) * 0.5f)
                 i = i + 1 >= n ? 0 : i + 1;
+            if (chord_now == CH_AFTER && chord_step < n)
+                i = chord_step;                  /* (a chord goes in one step) */
+            chord_step = i;
             step_put(i, note, vel);
         }
         return;
@@ -1645,8 +1724,17 @@ static void eff_note(int note, int on, int vel, int from_midi)
     }
     if (on)
         take_go();
-    if ((loop_state == LOOP_REC || loop_state == LOOP_DUB) && !arp_recorded())
-        loop_record(note, on, vel);
+    if ((loop_state == LOOP_REC || loop_state == LOOP_DUB) && !arp_recorded()) {
+        if (!on || chord_now != CH_AFTER || chord_took)
+            loop_record(note, on, vel);
+    } else if (on && chord_now == CH_AFTER && chord_took && loop_state == LOOP_PLAY && !arp_recorded()) {
+        loop_record(note, 1, vel);               /* (the take closed in the middle of it) */
+        if (rec_open[note >> 5] >> (note & 31) & 1u) {
+            rec_open[note >> 5] &= ~(1u << (note & 31));
+            nopen--;
+        }
+    } else if (on && chord_now == CH_FIRST)
+        chord_took = 0;
     route(note, on, vel, from_midi);
 }
 
@@ -1739,9 +1827,73 @@ static void live_move(int from, int to, int vel)
     eff_move(from, to, vel);
 }
 
+/* what a chord has still to do: its notes, struck one after another, and the last one's ends when it is to
+ * change on a beat that is still a moment off (eng_post_chord, eng_post_off) */
+#define NLATE 16
+static struct { uint8_t note, vel, kind; f32 s; } late[NLATE];           /* kind CH_NONE: a note off */
+static int nlate;
+static void chord_note(int note, int vel, int kind)
+{
+    chord_now = kind;
+    live_note(note, kind != CH_NONE, vel, 0);
+    chord_now = CH_NONE;
+}
+static void late_take(int i, int play)
+{
+    int note = late[i].note, vel = late[i].vel, kind = late[i].kind;
+    for (nlate--; i < nlate; i++)
+        late[i] = late[i + 1];
+    if (play)
+        chord_note(note, vel, kind);
+}
+static void late_add(int note, int vel, int kind, f32 s)
+{
+    if (nlate == NLATE)
+        late_take(0, 1);
+    late[nlate].note = (uint8_t)note;
+    late[nlate].vel = (uint8_t)vel;
+    late[nlate].kind = (uint8_t)kind;
+    late[nlate++].s = s;
+}
+static void late_ends(void)                      /* the last chord's ends, now */
+{
+    int i;
+    for (i = 0; i < nlate;)
+        if (late[i].kind == CH_NONE)
+            late_take(i, 1);
+        else
+            i++;
+}
+static int late_off(int note)                    /* let go of before it came: with HOLD the whole chord stays, else it never comes */
+{
+    int i;
+    if (hold_on())
+        while (nlate)
+            late_take(0, 1);
+    late_ends();
+    for (i = 0; i < nlate; i++)
+        if (late[i].note == note) {
+            late_take(i, 0);
+            return 1;
+        }
+    return 0;
+}
+static void late_tick(f32 dt)
+{
+    int i;
+    for (i = 0; i < nlate; i++)
+        late[i].s -= dt;
+    for (i = 0; i < nlate;)
+        if (late[i].s <= 0.0f)
+            late_take(i, 1);
+        else
+            i++;
+}
+
 static void panic(int from_midi)
 {
     int i;
+    nlate = 0;
     if (eng_midi_fn && !from_midi)               /* (all notes off, out too; not back to where a CC 123 came from:
                                                   * a computer that passes MIDI through would send it back, and
                                                   * the two would trade it for ever) */
@@ -1946,8 +2098,35 @@ static void handle(uint32_t e)
     int type = (int)(e >> 8 & 255u), a = (int)(e & 255u), vel = (int)(e >> 16 & 127u), midi = (int)(e >> 23 & 1u);
     switch (type) {
     case EV_NOTE_ON: live_note(a & 127, 1, vel ? vel : 127, midi); break;
-    case EV_NOTE_OFF: live_note(a & 127, 0, 0, midi); break;
-    case EV_NOTE_MOVE: live_move(a & 127, (int)(e >> 16 & 127u), (int)(e >> 24 & 127u)); break;
+    case EV_CHORD: {
+        int kind = a & 128 ? CH_AFTER : CH_FIRST;
+        if (e >> 24)
+            late_add(a & 127, vel, kind, (f32)(e >> 24) * 0.002f);
+        else {
+            if (kind == CH_FIRST)
+                late_ends();
+            chord_note(a & 127, vel, kind);
+        }
+        break;
+    }
+    case EV_NOTE_OFF:
+        if (!midi && e >> 24)
+            late_add(a & 127, 0, CH_NONE, (f32)(e >> 24) * 0.002f);
+        else if (midi || !nlate || !late_off(a & 127))       /* (else it never sounded) */
+            live_note(a & 127, 0, 0, midi);
+        break;
+    case EV_NOTE_MOVE:
+        {
+            int i, hit = 0;
+            for (i = 0; i < nlate; i++)
+                if (late[i].kind && late[i].note == (a & 127) && !hit) {
+                    late[i].note = (uint8_t)(e >> 16 & 127u);
+                    hit = 1;
+                }
+            if (hit)
+                break;
+        }
+        live_move(a & 127, (int)(e >> 16 & 127u), (int)(e >> 24 & 127u)); break;
     case EV_PANIC: panic(a & 1); cue_p = 0; break;
     case EV_CUE: cue_start(a); break;
     case EV_SUSTAIN: sustain(a & 1); break;
@@ -1971,6 +2150,7 @@ static void handle(uint32_t e)
     case EV_UNLATCH: unlatch(); phys_down = 0; break;
     case EV_INST:
         if (a < NINST && a != cur_i) {
+            nlate = 0;
             unlatch();
             nheld = 0;
             arp_release();
@@ -2703,6 +2883,8 @@ static void block(f32 *L, f32 *R)
         ev_r = (ev_r + 1u) & 63u;
         handle(e);
     }
+    if (nlate && pending_i < 0)
+        late_tick(dt);
     ip = &st.ip[cur_i];                          /* (LAYERS: an event may have changed the instrument in hand) */
     live = live_part();
     dticks = clock_follow(dticks, &bpm);

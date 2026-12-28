@@ -7,8 +7,9 @@
  *   SELECT     home: tempo (the step cursor while writing steps). A page: the next or previous page.
  *   FX SEL ENV LFO GLO ARP SEQ   open that page; again, or HOME, goes back
  *   SEQ held   swaps the sequencer between LOOP and STEP
+ *   ARP held   CHORDS: a white key plays a chord, over the river (chords.c). HOME: the river, or the instrument's picture
  *   GLO held   the metronome: while recording, always, or off
- *              (a hold never does the tap as well: SEL, ENV, LFO, GLO, SEQ, HOME, SAVE, REC and EDIT tap on release)
+ *              (a hold never does the tap as well: SEL, ENV, LFO, GLO, ARP, SEQ, HOME, SAVE, REC and EDIT tap on release)
  *   EDIT       pins the knob strip on the home screen (writing steps: a rest)
  *   EDIT held  with SELECT or MASTER: the volume of the instrument in hand, beside MASTER alone, which
  *              is everything's. Either one shows as a ring in the middle of the screen, GLOBAL or
@@ -307,6 +308,7 @@ static int accel(int enc, int d)
 static APART void set_instrument(int i)
 {
     int hint = seq.mode == SEQ_LOOP && (seq.loop_state == LOOP_PLAY || seq.loop_state == LOOP_IDLE);
+    chords_stop();
     st.inst = (uint8_t)i;
     eng_post(EV_INST, i);
     name_t = 0.0f;
@@ -805,6 +807,7 @@ static APART void draw_layview(void)
         }
 }
 
+#define KEY_CHORD 255u                           /* key_note of a key that went down on a chord */
 static int key_pitch(int key)
 {
     return iclamp(scale_snap(53 + key + 12 * st.octave) + opt[OPT_TRANS] - TRANS_MID, 0, 127);
@@ -830,10 +833,17 @@ SMALL void h1_key_vel(int key, int down, int vel)
         key_down[key] = 1;
         key_note[key] = (uint8_t)note;
         key_vel[key] = (uint8_t)(opt[OPT_KEYVEL] ? KEYVEL[opt[OPT_KEYVEL] - 1] : vel > 0 ? imin(vel, 127) : 127);
-        eng_post_note(1, note, key_vel[key], 0);
+        if (chords_live()) {
+            key_note[key] = KEY_CHORD;
+            chords_key(key, 1, key_vel[key]);
+        } else
+            eng_post_note(1, note, key_vel[key], 0);
     } else if (key_down[key]) {
         key_down[key] = 0;
-        eng_post(EV_NOTE_OFF, key_note[key]);
+        if (key_note[key] == KEY_CHORD)
+            chords_key(key, 0, 0);
+        else
+            eng_post(EV_NOTE_OFF, key_note[key]);
     }
 }
 
@@ -863,9 +873,10 @@ SMALL void h1_midi(uint8_t status, uint8_t d1, uint8_t d2)
         eng_post_note(1, d1 & 127, d2 & 127, 1);             /* with its velocity */
     else if (type == 0x80u || type == 0x90u)
         eng_post_note(0, d1 & 127, 0, 1);
-    else if (type == 0xB0u && d1 == 123)
+    else if (type == 0xB0u && d1 == 123) {
+        chords_stop();
         eng_post(EV_PANIC, 1);                               /* (1: it came in over MIDI, and is not sent back) */
-    else if (type == 0xB0u && d1 >= 20 && d1 <= 23) {      /* CC 20-23: the four knobs */
+    } else if (type == 0xB0u && d1 >= 20 && d1 <= 23) {      /* CC 20-23: the four knobs */
         KNOBS_NOW(st.inst)[d1 - 20] = (uint8_t)(((d2 & 127) * 100 + 63) / 127);
         knob_touch[d1 - 20] = 0.0f;
     }
@@ -956,10 +967,12 @@ static APART void octave(int d)
     /* the highest key first going up, the lowest going down: none lands on a note another still holds */
     step = st.octave > was ? -1 : 1;
     for (k = step < 0 ? H1_NKEYS - 1 : 0; k >= 0 && k < H1_NKEYS; k += step)
-        if (key_down[k] && (n = key_pitch(k)) != key_note[k]) {
+        if (key_down[k] && key_note[k] != KEY_CHORD && (n = key_pitch(k)) != key_note[k]) {
             eng_post_move(key_note[k], n, key_vel[k]);
             key_note[k] = (uint8_t)n;
         }
+    if (st.octave != was)
+        chords_move();
     toast("OCT ", st.octave, 1, 0, -1);
     if (st.octave > 0) {
         toast_s[4] = '+';
@@ -992,10 +1005,16 @@ SMALL void h1_button(int btn, int down)
             open_page(PG_GLO);
         if (btn == H1_BTN_LFO)
             open_page(PG_LFO);
+        if (btn == H1_BTN_ARP)
+            open_page(PG_ARP);
         if (btn == H1_BTN_SEQ)
             open_page(PG_SEQ);
         if (btn == H1_BTN_HOME) {
-            if (page == PG_HOME)
+            if (page == PG_HOME && chords_live()) {
+                chords_flip();                   /* CHORDS: the river, or the instrument's picture (and its knobs) */
+                vis.fresh = 1;
+            }
+            if (page == PG_HOME && !chords_view())
                 name_t = 0.0f;
             page = PG_HOME;
         }
@@ -1066,7 +1085,6 @@ SMALL void h1_button(int btn, int down)
     }
     switch (btn) {
     case H1_BTN_FX: open_page(PG_FX); break;
-    case H1_BTN_ARP: open_page(PG_ARP); break;
     case H1_BTN_PLAY:
         lv_used = 0;
         lv_key = -1;
@@ -1217,6 +1235,18 @@ static APART void holds(void)
         toast(O_CLICK[st.seq[5]], 0, 0, 0, -1);
         mark_dirty();
     }
+    if ((btn_held & (1u << H1_BTN_ARP)) && !btn_fired[H1_BTN_ARP] && now - btn_ms[H1_BTN_ARP] > 550u) {
+        btn_fired[H1_BTN_ARP] = 1;
+        chords_toggle();
+        if (chords_on() && !chords_live()) {
+            chords_toggle();                     /* (a kit's keys are its drums) */
+            toast("DRUMS: NO CHORDS", 0, 0, 0, -1);
+        } else {
+            toast(chords_on() ? "CHORDS ON" : "CHORDS OFF", 0, 0, 0, -1);
+            page = PG_HOME;
+            vis.fresh = 1;
+        }
+    }
     /* hold ENV: back to how it came, a step further the longer it stays down. First the algorithm in
      * hand (its four knobs), then the instrument (every algorithm's knobs and its pages), then the lot. */
     if ((btn_held & (1u << H1_BTN_ENV)) && !btn_fired[H1_BTN_ENV] && now - btn_ms[H1_BTN_ENV] > HOLD_RESET_ALGO) {
@@ -1261,6 +1291,7 @@ static APART void holds(void)
     }
     if ((btn_held & (1u << H1_BTN_HOME)) && !btn_fired[H1_BTN_HOME] && now - btn_ms[H1_BTN_HOME] > 700u) {
         btn_fired[H1_BTN_HOME] = 1;
+        chords_stop();
         eng_post(EV_PANIC, 0);
         toast("HUSH", 0, 0, 0, -1);
         batt_shown = 1;
@@ -1322,6 +1353,19 @@ static void set_knob(int i, int v)
         eng_mout3(0xB0u, (uint8_t)(20 + i), (uint8_t)((*k * 127 + 50) / 100));
 }
 
+static int chord_knobs(void) { return page == PG_HOME && chords_view(); }
+static APART void set_chord(int i, int v)
+{
+    const char *was, *is;
+    int x, max;
+    chords_knob(i, &x, &max, &was);
+    chords_turn(i, v);
+    chords_knob(i, &x, &max, &is);
+    knob_touch[i] = 0.0f;
+    if (is && is != was)
+        toast(is, 0, 0, 0, -1);
+}
+
 static APART void set_param(int i, int v)
 {
     const ParamDef *p = page_param(page, i);
@@ -1379,7 +1423,12 @@ SMALL void h1_encoder(int enc, int d)
         break;
     default: {
         int i = enc - H1_ENC_K1;
-        if (page == PG_HOME)
+        if (chord_knobs()) {
+            const char *t;
+            int x, max;
+            chords_knob(i, &x, &max, &t);
+            set_chord(i, x + (max < 50 ? d : accel(enc, d)));
+        } else if (page == PG_HOME)
             set_knob(i, KNOBS_NOW(st.inst)[i] + accel(enc, d));
         else {
             const ParamDef *p = page_param(page, i);
@@ -1427,7 +1476,12 @@ SMALL int h1_control(int enc, int *lo, int *hi, const char **name, const char **
         break;
     default: {
         int i = enc - H1_ENC_K1;
-        if (page == PG_HOME) {
+        if (chord_knobs()) {
+            const char *t;
+            nm = chords_knob(i, &v, &b, &t);
+            if (t) tx = t;
+            else put_i(d, v);
+        } else if (page == PG_HOME) {
             v = KNOBS_NOW(st.inst)[i]; b = 100; nm = insts[st.inst]->knob[i];
             put_i(d, v);
         } else {
@@ -1474,7 +1528,9 @@ SMALL void h1_control_set(int enc, int v)
             goto_page(iclamp(v, 1, NPAGE - 1));
         break;
     default:
-        if (page == PG_HOME) {
+        if (chord_knobs())
+            set_chord(enc - H1_ENC_K1, v);
+        else if (page == PG_HOME) {
             if (iclamp(v, 0, 100) != KNOBS_NOW(st.inst)[enc - H1_ENC_K1])
                 set_knob(enc - H1_ENC_K1, v);
         } else
@@ -1486,9 +1542,11 @@ SMALL void h1_control_set(int enc, int v)
 /* ---- palette ---------------------------------------------------------------------------- */
 static APART void build_palette(void)
 {
-    const uint8_t *ink = st.ink[st.inst];
+    uint8_t ink[3] = {st.ink[st.inst][0], st.ink[st.inst][1], st.ink[st.inst][2]};
     f32 bright = (f32)st.glo[3] * 0.01f;
     int i;
+    if (page == PG_HOME && chords_view())
+        chords_ink(ink);                         /* CHORDS: the chord's colour */
     if (pal_key[0] == ink[0] && pal_key[1] == ink[1] && pal_key[2] == ink[2] && pal_key[3] == st.glo[3] && pal_key[4])
         return;
     pal_key[0] = ink[0]; pal_key[1] = ink[1]; pal_key[2] = ink[2]; pal_key[3] = st.glo[3]; pal_key[4] = 1;
@@ -1546,6 +1604,13 @@ static void draw_hud(void)
     for (i = 0; i < 4; i++) {
         f32 a = st.hud ? 0.9f : 1.0f - smooth01((knob_touch[i] - 0.9f) / 0.5f);
         f32 x0 = 8.0f + (f32)i * 58.0f, w = 50.0f, v = vk[i];
+        const char *nm = in->knob[i];
+        if (chords_view()) {
+            const char *t;
+            int x, max;
+            nm = chords_knob(i, &x, &max, &t);
+            v = (f32)x / (f32)max;
+        }
         if (a <= 0.01f)
             continue;
         g_mode(G_PAINT);
@@ -1554,7 +1619,7 @@ static void draw_hud(void)
         g_dim(a);
         g_line(x0, 7.0f, x0 + w, 7.0f, 2.0f, 0.3f);
         g_line(x0, 7.0f, x0 + w * v, 7.0f, 4.0f, 1.0f);
-        fit_text(x0 + w * 0.5f, 15.0f, in->knob[i], 10.0f, w, 1.0f);
+        fit_text(x0 + w * 0.5f, 15.0f, nm, 10.0f, w, 1.0f);
         g_dim(1.0f);
     }
 }
@@ -1932,10 +1997,12 @@ void ui_frame(uint32_t now_ms)
     last_ms = now;
     frame_n++;
     tsec += dt;
+    chords_frame(now);
     slot_took();
     holds();
 
     eng_snapshot(&vis);
+    chords_beat(vis.beat);
     eng_seq_info(&seq);
     if (seq.write != seq_write_was) {
         seq_write_was = seq.write;
@@ -1991,8 +2058,11 @@ void ui_frame(uint32_t now_ms)
     g_origin(0.0f, 0.0f);
     if (page == PG_HOME) {
         /* the art sits back while the name is up, then comes forward */
-        g_dim(name_t < 0.55f ? 0.3f : 0.3f + 0.7f * smooth01((name_t - 0.55f) / 0.4f));
-        if (opt[OPT_ANIM])                       /* SETUP ANIM OFF: no picture, the name and the algorithm still */
+        f32 dim = name_t < 0.55f ? 0.3f : 0.3f + 0.7f * smooth01((name_t - 0.55f) / 0.4f);
+        g_dim(dim);
+        if (chords_view())
+            chords_draw(dt, dim, opt[OPT_ANIM]);
+        else if (opt[OPT_ANIM])                       /* SETUP ANIM OFF: no picture, the name and the algorithm still */
             draw_still();
         else
             insts[st.inst]->draw(&vis);
@@ -2021,6 +2091,7 @@ void ui_frame(uint32_t now_ms)
 
 SMALL void ui_init(void)
 {
+    chords_init();
     vis.fresh = 1;
     vis.algo = vis.algo_prev = st.ip[st.inst].algo;
     vis.algo_t = 1.0f;
@@ -2169,6 +2240,11 @@ const uint8_t *h1_framebuffer(void) { return g_fb; }
 const uint16_t *h1_palette(void) { return pal; }
 
 /* ---- lights ----------------------------------------------------------------------------- */
+static int seq_lights(uint32_t *m)
+{
+    return (page == PG_SEQ || seq.write || opt[OPT_LEDS] == 1) && eng_seq_leds(m, page == PG_SEQ, fractf(tsec * 2.2f) < 0.6f);
+}
+
 uint32_t h1_key_leds(void)
 {
     uint32_t m;
@@ -2182,8 +2258,10 @@ uint32_t h1_key_leds(void)
         return slot_keys(slot_used() & ~(slot_cur >= 0 && slot_pulse() <= 0.7f ? 1u << slot_cur : 0u));
     if (tempo_hand())                            /* the tap key, on the beat */
         return (eng_sounding_lo() & ~1u) | (vis.beat < 0.25f ? 1u : 0u);
-    if ((page == PG_SEQ || seq.write || opt[OPT_LEDS] == 1) && eng_seq_leds(&m, page == PG_SEQ, fractf(tsec * 2.2f) < 0.6f))
+    if (seq_lights(&m))
         return m;
+    if (chords_live())                           /* CHORDS: the key down, and what would follow well */
+        return chords_leds(1);
     if (opt[OPT_LEDS] == 2) {                    /* LEDS SCALE (0.4.0): the keys in the scale lit, a played one dark */
         int k, n;
         for (m = 0, k = 0; k < H1_NKEYS; k++) {
@@ -2215,7 +2293,7 @@ uint32_t h1_button_leds(void)
     int s = seq.mode == SEQ_LOOP ? seq.loop_state : LOOP_EMPTY;
     if (page != PG_HOME && page < PG_BUTTONS)
         m |= 1u << PAGE_BTN[page];
-    if (st.ip[st.inst].arp[0] && (page == PG_ARP || beat_pulse() > 0.7f))
+    if (chords_live() || (st.ip[st.inst].arp[0] && (page == PG_ARP || beat_pulse() > 0.7f)))   /* CHORDS: steady */
         m |= 1u << H1_BTN_ARP;
     if (st.hud) m |= 1u << H1_BTN_EDIT;
     if (st.keys[3]) m |= 1u << H1_BTN_SEL;
@@ -2237,6 +2315,10 @@ uint32_t h1_key_mid(void)
         return batt_mid();
     if (layview_on())
         return layview_keys(1);
+    if (chords_live() && !slot_view() && !tempo_hand()) {
+        uint32_t m;
+        return seq_lights(&m) ? 0u : chords_leds(0);
+    }
     if (a <= 0.25f || a > 0.7f)
         return 0;
     return slot_view() && slot_cur >= 0 ? slot_keys(1u << slot_cur) : 0u;
@@ -2250,7 +2332,7 @@ uint32_t h1_button_mid(void)
         return 0;
     if (seq.mode == SEQ_LOOP && seq.loop_state == LOOP_ARMED)
         m |= 1u << H1_BTN_REC;
-    if (st.ip[st.inst].arp[0] && page != PG_ARP)
+    if (st.ip[st.inst].arp[0] && page != PG_ARP && !chords_live())
         m |= 1u << H1_BTN_ARP;
     return m;
 }

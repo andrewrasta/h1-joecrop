@@ -1,0 +1,381 @@
+/* CHORDS (core/chords.c), on the core alone. Run by tests/run_tests.sh.
+ *
+ *   ARP      a tap opens its page on the way up; held, CHORDS on, and off
+ *   a key    four notes of the key's chord, let go of together; C# D# the set's order; F# G# A# alter; a kit's keys its drums
+ *   leading  in every set, COLOR and SPREAD: four notes going up, in range, all of the chord
+ *   STRUM    the notes one after another; let go of early the rest never come; with HOLD they all do
+ *   HOLD     the chord stays until the next, OCT moves the one held, HUSH and an instrument change leave none
+ *   a take   a chord snaps as one, its strum kept, and ends; one step in STEP; D# held is even
+ *   HOME     the river or the instrument's own picture, the knobs with it; a loop takes the notes */
+#include <stdio.h>
+#include <string.h>
+#include "../core/internal.h"
+#include "../core/h1.h"
+
+static uint32_t frames, ms;
+static int fails, checks;
+#define CHECK(c, what) do { checks++; if (!(c)) { fails++; printf("FAIL line %d: %s\n", __LINE__, what); } } while (0)
+static void go(int msec)
+{
+    static int32_t out[512];
+    uint32_t end = frames + (uint32_t)msec * 441u / 10u;
+    while (frames < end) {
+        h1_render(out, 64);
+        frames += 64;
+        if (frames / 750u != (frames - 64) / 750u)
+            h1_frame(ms += 17);
+    }
+}
+static int held(uint32_t *pcs)                   /* notes held, and their pitch classes */
+{
+    int i, n = 0;
+    uint32_t m = 0;
+    for (i = 0; i < NVOICE; i++)
+        if (voices[i].stage && voices[i].gate) {
+            n++;
+            m |= 1u << (voices[i].note % 12);
+        }
+    if (pcs) *pcs = m;
+    return n;
+}
+static int low(void) { int i, n = 127; for (i = 0; i < NVOICE; i++) if (voices[i].stage && voices[i].gate && voices[i].note < n) n = voices[i].note; return n; }
+/* every note struck, when and which, since log_n was put to 0 */
+static struct { float ms; int note, loop; } logd[256];
+static int log_n;
+static void watch(int msec)
+{
+    static uint32_t ser[NVOICE];
+    static int32_t out[128];
+    uint32_t end = frames + (uint32_t)imax(msec, 0) * 441u / 10u;
+    int i;
+    for (i = 0; i < NVOICE && !log_n; i++)
+        ser[i] = voices[i].serial;
+    while (frames < end) {
+        h1_render(out, 32);
+        frames += 32;
+        for (i = 0; i < NVOICE; i++)
+            if (voices[i].serial != ser[i]) {
+                ser[i] = voices[i].serial;
+                if (log_n < 256) {
+                    logd[log_n].ms = (float)frames / 44.1f;
+                    logd[log_n].note = voices[i].note;
+                    logd[log_n++].loop = voices[i].seq;
+                }
+            }
+        if (frames / 750u != (frames - 32) / 750u)
+            h1_frame(ms += 17);
+    }
+}
+static int arp_lit(void)                         /* the ARP button over two seconds: 0 dark, 2 steady, 1 blinking */
+{
+    int i, n = 0;
+    for (i = 0; i < 100; i++) {
+        go(20);
+        n += h1_button_leds() >> H1_BTN_ARP & 1u;
+    }
+    return n == 100 ? 2 : n > 0;
+}
+static void hold(int b, int t) { h1_button(b, 1); go(t); h1_button(b, 0); go(40); }
+#define PC(a, b, c, d) (1u << (a) | 1u << (b) | 1u << (c) | 1u << (d))
+
+int main(void)
+{
+    static const uint8_t W[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
+    static const uint32_t C7[7] = {PC(5, 9, 0, 4), PC(7, 11, 2, 5), PC(9, 0, 4, 7), PC(11, 2, 5, 9), PC(0, 4, 7, 11), PC(2, 5, 9, 0), PC(4, 7, 11, 2)};
+    uint32_t m;
+    int i, k, r, s, c, p, bad = 0, wide[2] = {0, 0};
+    h1_init(44100);
+    go(1500);
+    hold(H1_BTN_ARP, 60);
+    CHECK(ui_page() == PG_ARP, "a tap of ARP opens its page");
+    hold(H1_BTN_ARP, 60);
+    CHECK(ui_page() == PG_HOME && !chords_on(), "and again, home");
+    h1_key(7, 1); go(100);
+    CHECK(held(&m) == 1 && m == 1u, "off: a key is a note");
+    h1_key(7, 0); go(100);
+    CHECK(arp_lit() == 0, "the ARP button dark");
+    st.ip[st.inst].arp[0] = 1;
+    CHECK(arp_lit() == 1, "with the ARP on it blinks");
+    hold(H1_BTN_ARP, 700);
+    CHECK(chords_on() && ui_page() == PG_HOME, "ARP held: CHORDS on");
+    CHECK(arp_lit() == 2, "and the button steady, the ARP on");
+    st.ip[st.inst].arp[0] = 0;
+    CHECK(arp_lit() == 2, "or off");
+    CHECK(h1_key_leds() == 1u << 7, "home lit to start from");
+    chords_turn(2, 0);
+    for (i = 0; i < 16; i++) {
+        h1_key_vel(W[i], 1, 90); go(100);
+        CHECK(held(&m) == 4 && m == C7[i % 7], "a white key: the four notes of its seventh chord");
+        CHECK(h1_key_leds() >> W[i] & 1u, "its key lit");
+        h1_key(W[i], 0); go(100);
+        CHECK(held(0) == 0, "and let go of together");
+    }
+    h1_key(13, 1); go(100);
+    CHECK(held(0) == 0, "F# alone: nothing");
+    h1_key(13, 0);
+    h1_key(7, 1); go(60); h1_key(9, 1); go(60);
+    CHECK(held(&m) == 4 && m == C7[5], "the next key takes over");
+    h1_key(7, 0); go(60);
+    CHECK(held(0) == 4, "the first one let go of changes nothing");
+    h1_key(9, 0); go(60);
+    CHECK(held(0) == 0, "the second does");
+
+    for (s = 0; s < 26; s++)                     /* every set, colour and width, the keys going round */
+        for (c = 0; c < 12; c++)
+            for (p = 0; p < 16; p++) {
+                chords_turn(3, s); chords_turn(0, c); chords_turn(1, p);
+                for (i = 0; i < 2; i++) {
+                    int lo = 200, hi = 0, n = 0, dup = 0, j;
+                    r = (s * 5 + c * 7 + p * 3 + i * 11) % 16;
+                    st.keys[0] = (uint8_t)((s + c + p) % 12);
+                    h1_key(W[r], 1); go(6);
+                    for (k = 0; k < NVOICE; k++)
+                        if (voices[k].stage && voices[k].gate) {
+                            n++;
+                            lo = imin(lo, voices[k].note); hi = imax(hi, voices[k].note);
+                            for (j = 0; j < k; j++) dup |= voices[j].stage && voices[j].gate && voices[j].note == voices[k].note;
+                        }
+                    if (n != 4 || dup || lo < 31 || hi > 94) bad++;
+                    if (p == 0 || p == 12) wide[p != 0] += hi - lo;
+                    h1_key(W[r], 0); go(6);
+                }
+            }
+    CHECK(!bad, "every chord: four different notes, in range");
+    CHECK(wide[1] > wide[0] * 5 / 4, "SPREAD sets them wider");
+    st.keys[0] = st.keys[1] = 0;
+    chords_turn(0, 6); chords_turn(1, 6);
+
+    {                                            /* the sets: what a key gives, in C, in sevenths */
+        static const struct { uint8_t set, key; uint32_t pcs; const char *what; } K[] = {
+            {1, 12, PC(5, 9, 0, 3), "DORIAN IV: F7"}, {2, 7, PC(0, 4, 7, 10), "MIXOLYDIAN I: C7"},
+            {3, 18, PC(10, 1, 5, 8), "PHRYGIAN bVII: Bbm7"}, {4, 9, PC(2, 6, 9, 0), "LYDIAN II: D7"},
+            {5, 12, PC(5, 8, 0, 3), "BORROWED iv: Fm7"}, {6, 14, PC(7, 11, 2, 5), "ANDALUSIAN V: G7"},
+            {8, 18, PC(11, 2, 5, 8), "DIM DESCENT vii: Bdim7"}, {11, 11, PC(4, 8, 11, 2), "SECONDARY V/vi: E7"},
+            {12, 18, PC(1, 5, 8, 11), "TRITONE bII: Db7"}, {13, 14, PC(7, 11, 3, 5), "ALTERED V: G7+5"},
+            {14, 12, PC(11, 3, 6, 9), "COLTRANE VII: B7"}, {16, 11, PC(4, 8, 11, 3), "MEDIANTS III: EMAJ7"},
+            {17, 9, PC(1, 4, 7, 10), "OMNIBUS #i: C#dim7"}, {19, 7, PC(0, 4, 7, 10), "BLUES I: C7"}};
+        static const struct { uint8_t color, key; uint32_t pcs; const char *what; } Q[] = {
+            {0, 7, 1u | 1u << 7, "POWER"}, {1, 7, 1u | 1u << 4 | 1u << 7, "TRIADS"}, {2, 7, 1u | 1u << 2 | 1u << 7, "SUS 2"},
+            {3, 7, 1u | 1u << 5 | 1u << 7, "SUS 4"}, {3, 12, 1u << 5 | 1u << 7 | 1u, "SUS 4 on IV: SUS 2, in the key"},
+            {4, 7, PC(0, 4, 7, 2), "ADD 9"}, {5, 7, PC(0, 4, 7, 9), "SIXTHS"}, {5, 16, PC(9, 0, 4, 7), "SIXTHS on vi: its seventh, in the key"},
+            {7, 7, 1u | 1u << 4 | 1u << 11, "SHELLS"}, {8, 14, PC(7, 11, 9, 5), "NINTHS on V"}, {8, 11, PC(4, 7, 11, 2), "NINTHS on iii: its seventh"},
+            {9, 9, PC(2, 5, 0, 7), "ELEVENTHS on ii"}, {10, 9, PC(2, 7, 0, 5), "FOURTHS on ii"}, {10, 7, PC(0, 5, 11, 4), "FOURTHS on I, in the key"},
+            {11, 7, PC(0, 7, 2, 9), "FIFTHS"}};
+        for (i = 0; i < (int)(sizeof K / sizeof K[0]); i++) {
+            chords_turn(3, K[i].set);
+            h1_key(K[i].key, 1); go(60);
+            CHECK(held(&m) == 4 && m == K[i].pcs, K[i].what);
+            h1_key(K[i].key, 0); go(60);
+        }
+        chords_turn(3, 0);
+        for (i = 0; i < (int)(sizeof Q / sizeof Q[0]); i++) {
+            chords_turn(0, Q[i].color);
+            h1_key(Q[i].key, 1); go(60);
+            CHECK(held(&m) == 4 && m == Q[i].pcs, Q[i].what);
+            h1_key(Q[i].key, 0); go(60);
+        }
+        chords_turn(0, 6);
+        chords_turn(3, 18);                      /* CHROMATIC BASS: C, C/B, C/Bb .. */
+        for (i = 0; i < 6; i++) {
+            static const uint8_t KEY[6] = {7, 9, 11, 12, 14, 16};
+            h1_key(KEY[i], 1); go(60);
+            held(&m);
+            CHECK(low() % 12 == (12 - i) % 12 && (m & 0x11u) == 0x11u, "CHROMATIC BASS: the bass goes down, C and E stay");
+            h1_key(KEY[i], 0); go(60);
+        }
+    }
+
+    {                                            /* C# D#: the order; lights; a bar at a time */
+        static const uint32_t AX[4] = {PC(0, 4, 7, 11), PC(7, 11, 2, 5), PC(9, 0, 4, 7), PC(5, 9, 0, 4)};
+        chords_turn(3, 0);
+        chords_turn(3, 20);
+        for (i = 0; i < 6; i++) {
+            h1_key(10, 1); go(60);
+            CHECK(held(&m) == 4 && m == AX[i % 4], "D#: I V vi IV, round and round");
+            h1_key(10, 0); go(60);
+        }
+        h1_key(8, 1); go(60);
+        CHECK(held(&m) == 4 && m == AX[0], "C#: back");
+        h1_key(8, 0); go(60);
+        h1_key(16, 1); go(60); h1_key(16, 0); go(60);
+        CHECK(h1_key_leds() == (1u << 0 | 1u << 12 | 1u << 24), "played by hand: IV lit after vi");
+        h1_key(10, 1); go(60);
+        CHECK(held(&m) == 4 && m == AX[3], "and D# goes on from there");
+        h1_key(10, 0); go(60);
+        st.glo[0] = 240;                         /* a bar a second */
+        h1_key(22, 1); go(500);
+        CHECK(held(&m) == 4 && m == AX[0], "D# held: the first");
+        go(1000);
+        CHECK(held(&m) == 4 && m == AX[1], "a bar on, the next");
+        go(1000);
+        CHECK(held(&m) == 4 && m == AX[2], "and the next");
+        h1_key(22, 0); go(100);
+        CHECK(held(0) == 0, "let go of, it stops");
+        go(1200);
+        CHECK(held(0) == 0, "and stays stopped");
+        st.glo[0] = 112;
+        chords_turn(3, 24);                      /* 12 BAR */
+        for (i = 0, k = 0; i < 12; i++) {
+            static const uint8_t B[12] = {0, 0, 0, 0, 5, 5, 0, 0, 7, 5, 0, 7};
+            h1_key(10, 1); go(40); held(&m); h1_key(10, 0); go(40);
+            k += m == (1u << B[i] | 1u << (B[i] + 4) % 12 | 1u << (B[i] + 7) % 12 | 1u << (B[i] + 10) % 12);
+        }
+        CHECK(k == 12, "12 BAR: all twelve");
+        chords_turn(3, 0);
+    }
+
+    h1_key(13, 1); h1_key(7, 1); go(60);         /* F# G# A# */
+    CHECK(held(&m) == 4 && m == PC(0, 3, 7, 10), "F# held: C is Cm7");
+    h1_key(7, 0); h1_key(13, 0); go(60);
+    h1_key(9, 1); go(60); h1_key(13, 1); go(60);
+    CHECK(held(&m) == 4 && m == PC(2, 6, 9, 0), "struck over Dm7: D7");
+    h1_key(13, 0); go(60); h1_key(13, 1); go(60);
+    CHECK(held(&m) == 4 && m == PC(2, 5, 9, 0), "and again: back");
+    h1_key(13, 0); h1_key(9, 0); go(60);
+    h1_key(15, 1); h1_key(7, 1); go(60);
+    CHECK(held(&m) == 4 && m == PC(0, 4, 7, 10), "G#: C7");
+    h1_key(7, 0); h1_key(15, 0); go(60);
+    h1_key(17, 1); h1_key(7, 1); go(60);
+    CHECK(held(&m) == 4 && m == (1u | 1u << 5 | 1u << 7), "A#: CSUS4");
+    h1_key(7, 0); h1_key(17, 0); go(60);
+    CHECK(held(0) == 0, "nothing left");
+
+    chords_turn(2, 100);                         /* STRUM: 80 ms apart */
+    h1_key(7, 1); go(40);
+    CHECK(held(0) == 1, "STRUM: the lowest first");
+    go(80);
+    CHECK(held(0) == 2, "then the next");
+    h1_key(7, 0); go(400);
+    CHECK(held(0) == 0, "let go of early: the rest never come");
+    h1_key(7, 1); go(400);
+    CHECK(held(0) == 4, "held: all four");
+    h1_key(7, 0); go(60);
+    st.keys[3] = 1;
+    h1_key(9, 1); go(20); h1_key(9, 0); go(400);
+    CHECK(held(&m) == 4 && m == C7[5], "HOLD: tapped, the whole chord stays");
+    h1_key(7, 1); go(400); h1_key(7, 0); go(100);
+    CHECK(held(&m) == 4 && m == C7[4], "until the next");
+    hold(H1_BTN_HOME, 800);
+    CHECK(held(0) == 0, "HUSH");
+    st.keys[3] = 0;
+    chords_turn(2, 0);
+
+    h1_key(7, 1); go(60);
+    k = low();
+    hold(H1_BTN_OCTUP, 40);
+    CHECK(held(0) == 4 && low() == k + 12, "OCT+ moves the chord held");
+    h1_key(7, 0); go(60);
+    CHECK(held(0) == 0, "and it lets go");
+    hold(H1_BTN_OCTDN, 40);
+
+    k = KNOBS_NOW(st.inst)[0];
+    h1_encoder(H1_ENC_K1, 3);
+    CHECK(KNOBS_NOW(st.inst)[0] == k, "the river: K1 is COLOR");
+    hold(H1_BTN_HOME, 60);
+    CHECK(!chords_view() && chords_live(), "HOME: the instrument's picture, the chords still on");
+    h1_encoder(H1_ENC_K1, k > 50 ? -3 : 3);
+    CHECK(KNOBS_NOW(st.inst)[0] != k, "and its knobs");
+    hold(H1_BTN_HOME, 60);
+    CHECK(chords_view(), "and back");
+
+    h1_key(7, 1); go(60);
+    h1_encoder(H1_ENC_PRESET, 1); go(300);
+    CHECK(held(0) == 0, "an instrument change lets go");
+    h1_key(7, 0); go(60);
+    for (i = 0; insts[i] != &inst_bonk; i++) ;
+    h1_control_set(H1_ENC_PRESET, i); go(300);
+    CHECK(chords_on() && !chords_live(), "a kit has no chords");
+    k = (int)eng_loop_used();
+    h1_key(7, 1); go(5);
+    CHECK(held(0) == 1, "its keys are its drums");
+    h1_key(7, 0); go(100);
+    h1_control_set(H1_ENC_PRESET, 0); go(300);
+    CHECK(chords_live(), "the next instrument has them again");
+
+    h1_button(H1_BTN_REC, 1); h1_button(H1_BTN_REC, 0); go(50);
+    h1_key(7, 1); go(200); h1_key(7, 0); go(100);
+    CHECK(eng_loop_used() == k + 8, "a take has the four notes");
+    h1_button(H1_BTN_PLAY, 1); h1_button(H1_BTN_PLAY, 0); go(100);
+    st.ip[st.inst].arp[0] = 1;
+    h1_key(7, 1); go(700);
+    CHECK(held(0) <= 2, "the ARP plays them one by one");
+    h1_key(7, 0); go(400);
+    CHECK(held(0) == 0, "and stops");
+    st.ip[st.inst].arp[0] = 0;
+    {                                            /* a take: played early and late, held and tapped, at three tempos */
+        static const uint8_t KEY[4] = {7, 16, 12, 14}, BPM[3] = {90, 120, 173};
+        static const int OFF[4] = {0, -45, 38, 55};
+        int b, lay, len, q, split = 0, uneven = 0, short_ = 0, hung = 0, count = 0;
+        eng_post(EV_CLEAR, 0); go(50);
+        st.seq[1] = 0;                           /* one bar */
+        chords_turn(3, 0); chords_turn(0, 6); chords_turn(1, 6); chords_turn(2, 25);
+        for (lay = 0; lay < 2; lay++)
+            for (b = 0; b < 3; b++)
+                for (len = 0; len < 2; len++) {
+                    float beat = 60000.0f / BPM[b], t = 0.0f;
+                    st.seq[6] = (uint8_t)lay; st.glo[0] = BPM[b]; go(60);
+                    hold(H1_BTN_REC, 40);
+                    for (q = 0; q < 4; q++) {
+                        float at = q * beat + OFF[q], down = len ? 75.0f : beat * 0.8f - 60.0f;
+                        watch((int)(at - t));
+                        h1_key(KEY[q], 1); watch((int)down); h1_key(KEY[q], 0);
+                        t = (float)(int)(at - t) + t + (float)(int)down;
+                    }
+                    watch((int)(4.0f * beat - t) - 100);      /* nearly round to the start */
+                    log_n = 0;
+                    watch((int)(4.0f * beat));
+                    for (q = 0, k = 0; k < log_n; q++) {     /* chord by chord: a gap over 90 ms is the next */
+                        int n = 1;
+                        while (k + n < log_n && logd[k + n].ms - logd[k].ms < 90.0f) {
+                            float gap = logd[k + n].ms - logd[k + n - 1].ms;
+                            if (absf(gap - 20.0f) > 3.0f + 0.5f * 60000.0f / 96.0f / BPM[b]) uneven++;   /* (a tick, and a block or two) */
+                            n++;
+                        }
+                        if (n != 4) split++;
+                        k += n;
+                    }
+                    count += q;
+                    if (q != 4) short_++;
+                    if (len) {                               /* tapped: silent again before each next */
+                        watch((int)(beat * 0.75f));
+                        if (held(0)) hung++;
+                    }
+                    hold(H1_BTN_PLAY, 40);
+                    eng_post(EV_CLEAR, 0); go(50);
+                    if (held(0)) hung++;
+                }
+        CHECK(!split && !short_ && count == 48, "a take: every chord comes back whole, one a beat");
+        CHECK(!uneven, "its strum as it was struck");
+        CHECK(!hung, "and none of it hangs");
+        st.glo[0] = 120;
+        log_n = 0;
+        chords_turn(3, 20);
+        h1_key(10, 1); watch(8300); h1_key(10, 0); go(60);
+        for (k = 4; k < log_n; k++)
+            if (absf(logd[k].ms - logd[k - 4].ms - 2000.0f) > 5.0f) break;
+        CHECK(log_n == 20 && k == log_n, "D# held: a bar apart, to 5 ms");
+        st.seq[0] = SEQ_STEP;                    /* STEP, written while it plays: a chord in one step */
+        eng_post(EV_SEQ_MODE, 0); go(40);
+        hold(H1_BTN_REC, 40); hold(H1_BTN_PLAY, 40);
+        chords_turn(2, 60);
+        for (q = 0; q < 6; q++) { h1_key(KEY[q & 3], 1); go(290); h1_key(KEY[q & 3], 0); go(37); }
+        for (split = 0, q = 0, i = 0; i < NSTEP; i++) {
+            for (k = 0; k < NSNOTE && st.steps[i][k]; k++) ;
+            split += k % 4 != 0;
+            q += k;
+        }
+        CHECK(q >= 16 && !split, "STEP: each chord in one step");
+        hold(H1_BTN_PLAY, 40); hold(H1_BTN_REC, 40);
+        eng_post(EV_CLEAR, 0);
+        st.seq[0] = SEQ_LOOP;
+        eng_post(EV_SEQ_MODE, 0); go(40);
+        chords_turn(3, 0);
+    }
+
+    h1_key(7, 1); go(60);
+    hold(H1_BTN_ARP, 700);
+    CHECK(!chords_on() && held(0) == 0, "ARP held again: off, and nothing left sounding");
+    h1_key(7, 0); go(60);
+    printf("chords: %d checks, %d failed\n", checks, fails);
+    return fails != 0;
+}

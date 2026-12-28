@@ -312,6 +312,7 @@ enum { EV_NOTE_ON = 1, EV_NOTE_OFF, EV_PANIC, EV_INST, EV_UNLATCH, EV_REC, EV_PL
        EV_CLOCK,                 /* CLOCK IN's transport: a = 1 start, 2 continue (from ci_cont), 0 stop */
        EV_LOAD,                  /* a slot's record in place of what is there (eng_load_p, slot_take; none: as new),
                                   * on playing if it played */
+       EV_CHORD,                 /* a chord's note: bit 7 one after its first, 16..22 velocity, 24..31 when, in 2 ms */
        EV_TAP };                 /* a tap of tap tempo (EDIT held, the first key) */
 extern const void *volatile eng_load_p;
 extern volatile uint32_t eng_load_n;
@@ -367,6 +368,9 @@ void eng_init(uint32_t sample_rate);
 void eng_post(int type, int a);                  /* main loop -> audio, lock-free */
 void eng_post_note(int on, int note, int vel, int from_midi);   /* a note, with its velocity (1..127) and whether it
                                                   * came in over MIDI (then it is not sent out again) */
+void eng_post_chord(int note, int vel, int ms, int after);   /* a chord's note, so many ms from now (0..510), `after` its first:
+                                                  * recorded where the first snaps to, as far after it. Let go of before, never */
+void eng_post_off(int note, int ms);
 void eng_post_move(int from, int to, int vel);   /* a held key's note goes on sounding at another pitch, legato */
 /* MIDI out (h1_midi_out): the engine calls it from inside the render, the UI from the main loop */
 extern void (*eng_midi_fn)(uint8_t status, uint8_t d1, uint8_t d2);
@@ -390,6 +394,7 @@ int eng_seq_leds(uint32_t *out, int page_open, int blink);   /* the pattern on t
 uint32_t eng_voices(void);
 void eng_mout3(uint8_t status, uint8_t d1, uint8_t d2);   /* MIDI out, on MIDI's CHAN */
 int eng_silent(void);
+f32 eng_beat(void);                              /* main loop: where in the beat the sound is, 0..1 */
 void eng_load(int pct);
 int eng_vcap(void);
 extern volatile f32 eng_bend, eng_wheel;         /* MIDI in: the pitch bend in semitones, the mod wheel 0..1 */
@@ -404,6 +409,26 @@ int eng_last_layer(int inst);
 extern Voice voices[NVOICE];
 extern int16_t ks_line[NVOICE][2][KS_LEN];
 extern uint32_t eng_rng;
+
+/* chords.c: CHORDS (hold ARP), main loop */
+void chords_init(void);
+int chords_toggle(void);
+int chords_on(void);
+int chords_live(void);                           /* on, and the instrument in hand is not a drum kit */
+int chords_view(void);                           /* and the river is what the home screen shows */
+void chords_flip(void);                          /* the river, or the instrument's own picture */
+void chords_key(int key, int down, int vel);
+void chords_move(void);                          /* the octave changed: the chord held goes with it */
+void chords_stop(void);
+const char *chords_knob(int i, int *v, int *max, const char **text);   /* text: 0, the number says it */
+void chords_beat(f32 beat);
+void chords_turn(int i, int v);
+uint32_t chords_leds(int lit);
+void chords_ink(uint8_t rgb[3]);
+void chords_frame(uint32_t ms);
+void chords_draw(f32 dt, f32 dim, int still);
+#define H1_SCRATCH_N 1681                        /* one frame's working numbers (inst_lava.c) */
+extern f32 h1_scratch[H1_SCRATCH_N];
 
 /* scale helper shared by UI and engine */
 int scale_snap(int note);
