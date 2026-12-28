@@ -611,6 +611,7 @@ static void slot_took(void)
     vis.enter = 0.0f;
     vis.algo = vis.algo_prev = st.ip[st.inst].algo;
     vis.algo_t = 1.0f;
+    chords_loaded();
     mark_dirty();
 }
 
@@ -1262,6 +1263,7 @@ static APART void holds(void)
         int alg = st.ip[st.inst].algo, i;
         btn_fired[H1_BTN_ENV] = 2;
         st.ip[st.inst] = insts[st.inst]->def;
+        chords_pack();                           /* (CHORDS' knobs are kept in there) */
         knobs_default(st.inst, -1);
         vis.algo_prev = alg;
         vis.algo = st.ip[st.inst].algo;
@@ -1285,6 +1287,7 @@ static APART void holds(void)
         st.glo[3] = 100;
         st.octave = 0;
         st.hud = 0;
+        chords_reset();
         eng_post(EV_UNLATCH, 0);
         toast("ALL RESET", 0, 0, 0, -1);
         mark_dirty();
@@ -1362,6 +1365,7 @@ static APART void set_chord(int i, int v)
     chords_turn(i, v);
     chords_knob(i, &x, &max, &is);
     knob_touch[i] = 0.0f;
+    mark_dirty();
     if (is && is != was)
         toast(is, 0, 0, 0, -1);
 }

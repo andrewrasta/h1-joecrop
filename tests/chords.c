@@ -6,6 +6,7 @@
  *   STRUM    the notes one after another; let go of early the rest never come; with HOLD they all do
  *   HOLD     the chord stays until the next, OCT moves the one held, HUSH and an instrument change leave none
  *   a take   a chord snaps as one, its strum kept, and ends; one step in STEP; D# held is even
+ *   saved    the four knobs, through a power-off and an instrument's reset; not that it is on
  *   HOME     the river or the instrument's own picture, the knobs with it; a loop takes the notes */
 #include <stdio.h>
 #include <string.h>
@@ -354,6 +355,39 @@ int main(void)
         for (k = 4; k < log_n; k++)
             if (absf(logd[k].ms - logd[k - 4].ms - 2000.0f) > 5.0f) break;
         CHECK(log_n == 20 && k == log_n, "D# held: a bar apart, to 5 ms");
+        hold(H1_BTN_REC, 40);                    /* D# held over a loop: on its bar lines, wherever it was pressed */
+        h1_key(7, 1); go(300); h1_key(7, 0);
+        go(2500);
+        CHECK(eng_bar() >= 0.0f, "a loop plays");
+        for (q = 0; q < 3; q++) {
+            static const float AT[3] = {3.75f, 1.0f, 3.0f}, FIRST_IN[3] = {4.25f, 3.0f, 5.0f};       /* beats: a little early is the bar it was meant for */
+            uint32_t newest = 0;                 /* the last note struck by hand (not one the loop took the voice of) */
+            int changes = 0, off = 0;
+            float first = 0.0f, last = 0.0f, t0, b0;
+            while (absf(eng_bar() - AT[q]) > 0.05f) go(5);
+            b0 = eng_bar();
+            t0 = (float)frames / 44.1f;
+            h1_key(10, 1); go(150);
+            for (i = 0; i < 1300; i++) {
+                uint32_t n = newest;
+                watch(5);
+                for (k = 0; k < NVOICE; k++) if (voices[k].stage && voices[k].gate && !voices[k].seq && voices[k].stamp > n) n = voices[k].stamp;
+                if (n != newest && (float)frames / 44.1f - t0 > 200.0f) {
+                    float bar = eng_bar(), d = bar > 2.0f ? 4.0f - bar : bar;
+                    float at = ((float)frames / 44.1f - t0) / 500.0f + b0 - AT[q];
+                    if (!changes) first = at;
+                    if (!changes || at - last > 1.0f) changes++;       /* (its other notes are the strum) */
+                    last = at;
+                    if (d > 0.17f) off++;        /* (the strum: 60 ms) */
+                }
+                newest = n;
+            }
+            h1_key(10, 0); go(60);
+            CHECK(changes == 3 && !off, "D# held over a loop: it changes on the bar lines");
+            CHECK(absf(first - FIRST_IN[q]) < 0.15f, "the first of them the one it was pressed for");
+        }
+        hold(H1_BTN_PLAY, 40);
+        eng_post(EV_CLEAR, 0); go(50);
         st.seq[0] = SEQ_STEP;                    /* STEP, written while it plays: a chord in one step */
         eng_post(EV_SEQ_MODE, 0); go(40);
         hold(H1_BTN_REC, 40); hold(H1_BTN_PLAY, 40);
@@ -376,6 +410,33 @@ int main(void)
     hold(H1_BTN_ARP, 700);
     CHECK(!chords_on() && held(0) == 0, "ARP held again: off, and nothing left sounding");
     h1_key(7, 0); go(60);
+    {                                            /* saved */
+        static uint8_t keep[4096];
+        uint32_t n;
+        const void *p0;
+        int v[4], max;
+        const char *t;
+        chords_turn(0, 8); chords_turn(1, 14); chords_turn(2, 77); chords_turn(3, 14);
+        h1_control_set(H1_ENC_PRESET, 0); go(100);
+        hold(H1_BTN_ENV, 2500);
+        p0 = h1_state(&n);
+        memcpy(keep, p0, n);
+        h1_init(44100); go(100);
+        chords_knob(3, &v[3], &max, &t);
+        CHECK(v[3] == 0 && !strcmp(t, "MAJOR"), "a new h1: the first set");
+        CHECK(!h1_state_load(keep, n), "the state loads");
+        go(100);
+        for (i = 0; i < 4; i++) chords_knob(i, &v[i], &max, &t);
+        CHECK(v[0] == 8 && v[1] == 14 && v[2] == 77 && v[3] == 14 && !strcmp(t, "COLTRANE"), "the four knobs are kept, through ENV's reset too");
+        CHECK(!chords_on(), "and CHORDS starts off");
+        ((H1State *)keep)->ip[0].mix[1] = ((H1State *)keep)->ip[0].mix[2] = ((H1State *)keep)->ip[1].mix[1] = 0;
+        h1_state_load(keep, n); go(100);
+        for (i = 0; i < 4; i++) chords_knob(i, &v[i], &max, &t);
+        CHECK(v[0] == 6 && v[1] == 6 && v[2] == 25 && v[3] == 0, "a state from before CHORDS: as new");
+        ((H1State *)keep)->ip[0].mix[1] = ((H1State *)keep)->ip[0].mix[2] = ((H1State *)keep)->ip[1].mix[1] = 255;
+        h1_state_load(keep, n); go(100);
+        for (i = 0; i < 4; i++) { chords_knob(i, &v[i], &max, &t); CHECK(v[i] >= 0 && v[i] <= max, "any bytes there: in range"); }
+    }
     printf("chords: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

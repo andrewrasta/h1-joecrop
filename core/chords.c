@@ -15,6 +15,9 @@
  * the panel's keys light for it. A chord gets to the shore about three seconds after it was played and breaks
  * there, the harder it was played the further up the sand. A sandpiper lives there, and something else does. */
 #include "internal.h"
+#ifdef __clang__                                 /* all of it small: the core is built for speed, and the time here is in the primitives */
+#pragma clang attribute push(__attribute__((minsize)), apply_to = function)
+#endif
 
 #define NOWX 172.0f              /* where the strands start: now */
 #define SPEED 37.0f              /* pixels a second, to the left */
@@ -178,7 +181,7 @@ static void make(int deg, int mod, Chord *h)
     static const uint8_t UP[12] = {0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6};
     const Set *s = set_of();
     int col = C.k[0], q = s->ch[deg] & 15, r = s->ch[deg] >> 4, root = st.keys[0] % 12, was = q, bass = IS_WALK(s) ? WALK[deg] : 0;
-    int strict, up, key, i, *iv = h->iv;
+    int strict, up, key, i, *iv = h->iv, named = (root + opt[OPT_TRANS]) % 12;       /* (it is called what is heard: PLAY's TRANSP) */
     const uint8_t *t;
     if (mod & MOD_FLIP)
         q = q == m ? D : m;
@@ -236,15 +239,15 @@ static void make(int deg, int mod, Chord *h)
     if (bass && h->kind == K_MAJOR)
         h->kind = bass == 10 ? K_DOM : bass == 9 ? K_MINOR : bass == 8 ? K_DIM : K_MAJOR;
     h->nm.qual = qual_of(q, col);
-    key = ((s->ch[0] & 15) == m ? MIN : MAJ)[root];
+    key = ((s->ch[0] & 15) == m ? MIN : MAJ)[named];
     i = UP[r];
     if (q == O && (r == 1 || r == 3)) i--;       /* (going up: C# between C and D) */
     if (q == D && r == 6) i++;                   /* (going down: Gb7 to F) */
-    spell((root + r) % 12, (key + i) % 7, &h->nm.letter, &h->nm.acc);
+    spell((named + r) % 12, (key + i) % 7, &h->nm.letter, &h->nm.acc);
     h->nm.bass = NOBASS;
     h->nm.bass_acc = 0;
     if (bass)
-        spell((root + bass) % 12, (key + UP[bass]) % 7, &h->nm.bass, &h->nm.bass_acc);
+        spell((named + bass) % 12, (key + UP[bass]) % 7, &h->nm.bass, &h->nm.bass_acc);
 #undef HAS
 #undef IN
 }
@@ -320,6 +323,22 @@ void chords_stop(void)
         eng_post(EV_UNLATCH, 0);
     let_go(1);
 }
+/* The four knobs are saved in the first two instruments' spare bytes, each 1 up: a state from before CHORDS has zeros
+ * there, and takes them as new. (Whether CHORDS is on is not kept: h1 starts with it off.) */
+void chords_pack(void)
+{
+    st.ip[0].mix[1] = (uint8_t)((C.k[0] | C.k[1] << 4) + 1);
+    st.ip[0].mix[2] = (uint8_t)(C.k[2] + 1);
+    st.ip[1].mix[1] = (uint8_t)(C.k[3] + 1);
+}
+static void unpack(void)
+{
+    int a = st.ip[0].mix[1] - 1, b = st.ip[0].mix[2] - 1, c = st.ip[1].mix[1] - 1;
+    C.k[0] = (uint8_t)(a >= 0 && (a & 15) < NCOLOR ? a & 15 : SEVENTH);
+    C.k[1] = (uint8_t)(a >= 0 ? a >> 4 : 6);
+    C.k[2] = (uint8_t)(b >= 0 && b <= 100 ? b : 25);
+    C.k[3] = (uint8_t)(c >= 0 && c < NSET ? c : 0);
+}
 void chords_init(void)
 {
     C.on = C.hide = C.latched = C.crab = 0;
@@ -327,10 +346,7 @@ void chords_init(void)
     C.pos = -1;
     C.alt = 0;
     C.n = 0;
-    C.k[0] = SEVENTH;
-    C.k[1] = 6;
-    C.k[2] = 25;
-    C.k[3] = 0;
+    unpack();
 }
 void chords_move(void)
 {
@@ -490,16 +506,24 @@ void chords_key(int key, int down, int vel)
 }
 
 /* C# or D# held: the next every bar, on the engine's own beat (so with the loop, and with CLOCK IN) */
-void chords_beat(f32 beat)
+void chords_beat(f32 beat)            /* (the sequencer going, on its bar lines) */
 {
-    f32 d = fractf(beat - C.beat_was + 1.0f), bar = (f32)seq_bar_ticks() * (1.0f / 96.0f), left;
+    f32 d = fractf(beat - C.beat_was + 1.0f), bar = (f32)seq_bar_ticks() * (1.0f / 96.0f), left, at, beats;
     C.beat_was = beat;
     if (C.key < 0 || !stepping(C.key) || d > 0.5f)           /* (more than half: it was set back) */
         return;
     C.beats += d;
-    left = (bar - C.beats) * 60000.0f / (f32)iclamp(st.glo[0], 40, 240);
+    left = bar - C.beats;
+    at = eng_bar();
+    if (at >= 0.0f) {                            /* the next bar line, but for one less than half a bar after the key: */
+        left = bar - at;                         /* pressed a little early, it was pressed for that one */
+        if (C.beats + left < bar * 0.5f)
+            left += bar;
+    }
+    beats = left;
+    left *= 60000.0f / (f32)iclamp(st.glo[0], 40, 240);
     if (left < 60.0f) {                          /* (a frame or two before: the engine strikes it on the beat) */
-        C.beats -= bar;
+        C.beats = -beats;
         ahead = (int)maxf(left, 0.0f);
         step_key(C.key, EVN(C.n - 1)->vel);
         ahead = 0;
@@ -515,6 +539,21 @@ int chords_toggle(void)
     C.pos = -1;
     suggest();
     return C.on;
+}
+
+void chords_loaded(void)
+{
+    let_go(1);
+    unpack();
+    C.pos = -1;
+    suggest();
+}
+void chords_reset(void)
+{
+    st.ip[0].mix[1] = st.ip[0].mix[2] = st.ip[1].mix[1] = 0;
+    unpack();
+    C.pos = -1;
+    suggest();
 }
 
 static const uint8_t KMAX[4] = {NCOLOR - 1, NSPREAD - 1, 100, NSET - 1};
@@ -536,6 +575,7 @@ void chords_turn(int i, int v)
     if (v == C.k[i])
         return;
     C.k[i] = (uint8_t)v;
+    chords_pack();
     if (i == 3)
         C.pos = -1;                              /* (the chord held goes on; the next is the new set's) */
     if (i == 0 && C.key >= 0)
@@ -1020,8 +1060,14 @@ void chords_draw(f32 dt, f32 dim, int still)
 /* every frame, shown or not: HOLD switched off lets go; what came long ago stays ten minutes old, so the clock can go round */
 void chords_frame(uint32_t ms)
 {
+    static uint32_t key_was;
+    uint32_t key_is = (uint32_t)st.keys[0] | (uint32_t)st.keys[1] << 8 | (uint32_t)opt[OPT_TRANS] << 16;
     int i;
     now = ms;
+    if (key_is != key_was) {                     /* ROOT, SCALE or TRANSP turned: what would follow is another chord now */
+        key_was = key_is;
+        suggest();
+    }
     for (i = FIRST; i < (int)C.n; i++) {
         ChEv *e = EVN(i);
         if (now - e->t > 600000u) e->t = now - 600000u;
@@ -1034,3 +1080,6 @@ void chords_frame(uint32_t ms)
     if (C.n > NEV && C.n % NEV == 0 && C.n > 1000000u)
         C.n = NEV;
 }
+#ifdef __clang__
+#pragma clang attribute pop
+#endif

@@ -100,9 +100,10 @@ int lfo_div_ticks(int div)
     div = iclamp(div, 0, LFO_NDIV - 1);
     return div < 4 ? (8 >> div) * seq_bar_ticks() : T[div - 4];
 }
-static volatile f32 beat_out;
+static volatile f32 beat_out, bar_out = -1.0f;
 
 f32 eng_beat(void) { return beat_out; }
+f32 eng_bar(void) { return bar_out; }
 
 static f32 scope[SCOPE_N];
 static volatile uint32_t scope_w;
@@ -2906,6 +2907,10 @@ static void block(f32 *L, f32 *R)
     lfo_run_was = seq_running();
     lfo_dticks = dticks;
     beat_out = fractf(lfo_clock * (1.0f / 96.0f));
+    {
+        f32 bt = (f32)seq_bar_ticks(), at = st.seq[0] == SEQ_STEP ? (f32)(step_at * seq_grid_ticks()) + step_acc : loop_pos;
+        bar_out = seq_running() ? (at - (f32)ifloor(at / bt) * bt) * (1.0f / 96.0f) : -1.0f;
+    }
 
     kg = st.keys[2] ? onepole_k(0.004f * exp2fx((f32)st.keys[2] * 0.08f), SR / (f32)CTRL) : 1.0f;
     lay_hush_set();

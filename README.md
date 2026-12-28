@@ -6,6 +6,7 @@ of the [latest release](https://github.com/Robert-K/h1/releases/latest) and foll
 
 ## What this fork adds
 
+- **Chords:** hold ARP and each white key plays a whole chord, with 26 sets to choose from (not in a release yet). See [Chords](#chords)
 - **Velocity from the keys:** notes play louder the harder you press, no hardware mod
 - **Effects per instrument:** each instrument keeps its own echo and reverb, so changing instrument no longer changes the effects on the loop
 - **MIDI clock:** follow a DAW or drum machine's tempo, or send yours to them
@@ -232,7 +233,7 @@ to a DAW. Hold both again to go back. It's never kept, so the FM-1 always starts
 | ALGORITHM | One of the instrument's eight algorithms. Each keeps its own four knob settings |
 | KNOB 1–4 | Home screen: the instrument's four live modulations. Settings page: its four columns |
 | SELECT | Home screen: tempo. Settings page: next page. Writing steps: moves the cursor |
-| FX SEL ENV LFO GLO ARP SEQ | Open that settings page. Press it again, or HOME, to go back. SELECT goes on past SEQ to the MIDI, SETUP and PLAY pages. SEL and ENV open theirs as they come up, since they have more to do held |
+| FX SEL ENV LFO GLO ARP SEQ | Open that settings page. Press it again, or HOME, to go back. SELECT goes on past SEQ to the MIDI, SETUP and PLAY pages. SEL, ENV and ARP open theirs as they come up, since they have more to do held |
 | REC / PLAY | Loop: REC arms a take, again closes it, again overdubs. PLAY stops and starts it (with LAYERS, on an armed take it starts the take there and then, over the loop if there is one), and the loop is kept through a power-off. Step: REC turns step-write on and off, PLAY runs the pattern |
 | EDIT | Pins the knob strip on the home screen. On a settings page: back home with the strip up. Writing steps: leaves a rest |
 | OCT − / + | Octave, three each way. Keys held go with it, without playing again. Press both for the middle octave |
@@ -240,6 +241,7 @@ to a DAW. Hold both again to go back. It's never kept, so the FM-1 always starts
 | hold EDIT, turn MASTER or SELECT | Volume of the instrument in hand. The same ring, marked INSTRUMENT. MASTER sets it to where the knob stands, SELECT moves it a step a click. Holding EDIT alone shows where it stands |
 | hold EDIT, tap the first key | Tap tempo. While EDIT is held the tempo is shown under the ring (`120 BPM`), flashing on the beat, and the first key (F3) pulses with it; tap that key and TEMPO follows from the second tap (the last four taps' average; a pause of two seconds starts again). Stopped, the beat starts at your tap. With CLOCK IN the outside clock has the tempo: it says `CLOCK IN` and the taps change nothing |
 | hold SEQ | Swap LOOP and STEP |
+| hold ARP | CHORDS on and off (`CHORDS ON`): a white key plays a chord. The ARP button stays lit while it's on. See [Chords](#chords) |
 | hold GLO | Metronome: CLICK REC, CLICK ON, CLICK OFF |
 | hold LFO | LFO FREE, SYNC, KEY and round, for the instrument in hand. SYNC: RATE is a note length, 8 bars to 1/32 (dotted and triplets too), at the tempo (MIDI clock's, with CLOCK IN), and the LFO starts from the top as the sequencer does. KEY: RATE in Hz as FREE, and a note played with none held starts the LFO from the top (legato notes leave it going). Switching takes RATE to the nearest speed |
 | SEQ + REC | LAYERS on and off (on by default): with it on, each take keeps its own instrument, algorithm and settings |
@@ -356,6 +358,54 @@ In the simulator: <kbd>A</kbd>–<kbd>'</kbd> are the white keys from F and <kbd
 the black keys. <kbd>Z</kbd> <kbd>X</kbd> change the octave, <kbd>←</kbd> <kbd>→</kbd> change the
 instrument, and <kbd>↑</kbd> <kbd>↓</kbd> change the algorithm. <kbd>1</kbd>–<kbd>4</kbd> turn a knob
 up, or down with <kbd>Shift</kbd>.
+
+## Chords
+
+Hold **ARP** for half a second and each white key plays a whole chord. The screen turns into a river: the four
+notes are four strands, as far apart as they really are, that run down to a beach and break there, higher up the
+sand the harder you played. The colour is the kind of chord: gold is major, blue minor, orange a dominant seventh,
+magenta diminished, green suspended. Hold ARP again to go back to notes.
+
+The C key is always home, whatever ROOT (KEYS page) is, so one fingering plays in every key. Each chord is
+placed so its notes move as little as they can from the last one's. The keys light for what goes well next: the
+brightest is the first choice, and the names are on the right of the screen.
+
+| Control | With CHORDS on |
+|---|---|
+| White keys | A chord each. The same seven come round again across the keyboard, lower to the left and higher to the right |
+| D# | The next chord in the set's order. Hold it and it goes on by one every bar, on the loop's bar lines if one is playing |
+| C# | The one before |
+| F# | Minor to major, or major to minor |
+| G# | A seventh |
+| A# | Suspended |
+| KNOB 1, COLOR | What each chord is made of: POWER, TRIADS, SUS 2, SUS 4, ADD 9, SIXTHS, SEVENTHS, SHELLS, NINTHS, ELEVENTHS, FOURTHS, FIFTHS |
+| KNOB 2, SPREAD | How wide the notes are set, close to open; past that, DROP 2, WIDE and LOW ROOT |
+| KNOB 3, STRUM | All at once, up to a slow roll |
+| KNOB 4, SET | Which seven chords the white keys play, and in what order they go |
+| HOME | The river, or the instrument's own picture, where the four knobs are the instrument's again. The chords stay on |
+
+F#, G# and A# change a chord either way: hold one while you press a white key, or press one while a chord is held
+(again to undo it).
+
+**The sets.** Each is seven chords and the order they're often played in, which the brightest key and D# follow.
+Play something else and the order goes on from wherever that is in it.
+
+- **Modes:** MAJOR (KEYS' SCALE on MINOR or DORIAN changes this one; it has no order, so D# takes what goes best),
+  DORIAN, MIXOLYDIAN, PHRYGIAN, LYDIAN
+- **Darker:** BORROWED, ANDALUSIAN, III SURPRISE, DIM DESCENT, CHOPIN
+- **Jazz:** CIRCLE, SECONDARY, TRITONE, ALTERED, COLTRANE, GOSPEL
+- **Moving:** MEDIANTS, OMNIBUS, CHROMATIC BASS, BLUES
+- **Songs:** I-V-VI-IV, II-V-I, 50S, CANON, 12 BAR, ROYAL ROAD
+
+Where a set follows a scale, a sixth, ninth or eleventh that isn't in the scale is left out and that chord is a
+plainer one. The four knobs are saved with everything else, and in the slots; h1 always starts with CHORDS off.
+
+ARP, HOLD, the loop, LAYERS and MIDI out get the chord's notes as if you had played them. A take keeps a chord
+together: it snaps as one, with its strum as you played it. A chord is four of the eight voices, so a looped
+chord under a live one uses them all. The drum kits (BONK, TILT, PLUNK) keep their own keys, and notes that come in
+over MIDI are played as they are.
+
+**On a Mac,** `tools/play_mac.sh` builds h1 as a window and starts it, with sound, to play from the keyboard.
 
 ## For developers
 

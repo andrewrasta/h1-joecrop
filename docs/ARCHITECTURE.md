@@ -290,6 +290,28 @@ knobs stood, so nothing sounds different after an update. A step note with no pa
 to whichever instrument is in hand. An instrument's volume took a spare byte of version 6, so a
 v0.1.0 state loads as it is, at full, and a v0.1.0 firmware reads a newer state without minding.
 
+## Chords
+
+`core/chords.c` is the chords and their picture. It runs on the main loop, between `h1_key_vel` and the event
+queue: a white key becomes four notes (`EV_CHORD`), and from there the engine has notes like any others. So
+nothing after the queue knows about chords, with two exceptions.
+
+- **Time.** A strummed note is posted with how long to wait (up to 510 ms), and the engine counts it down
+  (`late`). A chord that is to change on a bar line (D# held) is posted a frame or two before it with the time left, its
+  predecessor's note-offs too, so the frame rate is not heard.
+- **Takes.** SNAP moves a chord's first note, and the others by as much (`chord_shift`); each on its own would go
+  to the 1/16 nearest it, half a chord one way and half the other. Its note-offs keep clear of notes that moved.
+
+A set is seven chords, a byte each (root and kind), and an order (`SETS`). `make` gives a chord's four notes over its root
+and its name, `lead` tries every way to stack them and takes the one nearest the last chord and SPREAD. The order
+of `SETS` is saved (SET is an index): add new ones at the end.
+
+COLOR, SPREAD, STRUM and SET are kept in `mix[1]` and `mix[2]` of the first instrument and `mix[1]` of the second, bytes
+that were zero in every state before (`chords_pack`).
+
+The river keeps its shoreline in LAVA's field (`h1_scratch`): only one of the two is ever drawn in a frame.
+`tests/chords.c` holds all of it but the picture.
+
 ## Controls as values
 
 `h1_control` reports what each encoder currently means (its name, range, value and value text)

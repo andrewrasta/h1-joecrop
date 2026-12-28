@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+**CHORDS** (hold ARP): each white key plays a whole chord, led from the last so its notes move little, over a
+river that breaks on a beach. The keys light for what goes well next.
+- K1 COLOR (twelve, from bare fifths to stacked fourths), K2 SPREAD, K3 STRUM, K4 SET: 26 sets of seven chords, each with
+  the order they are often played in. C# and D# go back and on through it, D# held goes on every bar, on the loop's
+  bar lines. F#, G# and A# alter a chord: minor or major, a seventh, suspended.
+- A take keeps a chord together: it snaps as one, its strum as it was played. In STEP it goes in one step.
+- The four knobs are saved with the settings and in the slots. States and loops from 0.5.0 load as they were.
+- It does not fit the FM-1 yet: it needs more RAM than 0.5.0 leaves free.
+
+**ARP** opens its page as it comes up, now that it has a hold.
+
+**tools/play_mac.sh**: h1 in a window on a Mac, with sound, played from the computer's keyboard.
+
 ## 0.5.0
 
 Identity `FM-1_482000500`. The first release of the Robert-K fork, from github.com/Robert-K/h1, on its own

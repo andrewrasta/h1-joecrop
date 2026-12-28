@@ -70,7 +70,8 @@ typedef struct InstParams {
     uint8_t arp[4];              /* mode, rate, range, gate */
     uint8_t mix[3];              /* [IP_CUT] 0..100: how far the instrument is turned down. Its volume is 100 less
                                   * that, kept this way round so a state saved before there was one (a zero here)
-                                  * is at full. The other two: spare, zero. */
+                                  * is at full. The other two: spare, zero, but for the first two instruments',
+                                  * which keep CHORDS' four knobs (chords_pack). */
 } InstParams;
 #define IP_CUT 0
 
@@ -395,6 +396,7 @@ uint32_t eng_voices(void);
 void eng_mout3(uint8_t status, uint8_t d1, uint8_t d2);   /* MIDI out, on MIDI's CHAN */
 int eng_silent(void);
 f32 eng_beat(void);                              /* main loop: where in the beat the sound is, 0..1 */
+f32 eng_bar(void);                               /* main loop: beats into the sequencer's bar, -1 while it is stopped */
 void eng_load(int pct);
 int eng_vcap(void);
 extern volatile f32 eng_bend, eng_wheel;         /* MIDI in: the pitch bend in semitones, the mod wheel 0..1 */
@@ -420,6 +422,9 @@ void chords_flip(void);                          /* the river, or the instrument
 void chords_key(int key, int down, int vel);
 void chords_move(void);                          /* the octave changed: the chord held goes with it */
 void chords_stop(void);
+void chords_pack(void);                          /* COLOR, SPREAD, STRUM and SET into the state */
+void chords_reset(void);                         /* and back to how they came */
+void chords_loaded(void);                        /* another state is in place of the last */
 const char *chords_knob(int i, int *v, int *max, const char **text);   /* text: 0, the number says it */
 void chords_beat(f32 beat);
 void chords_turn(int i, int v);
