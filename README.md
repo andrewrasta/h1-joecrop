@@ -258,10 +258,10 @@ to a DAW. Hold both again to go back. It's never kept, so the FM-1 always starts
 | PRESETS | Instrument |
 | ALGORITHM | One of the instrument's eight algorithms. Each keeps its own four knob settings |
 | KNOB 1–4 | Home screen: the instrument's four live modulations. Settings page: its four columns |
-| SELECT | Home screen: tempo. Settings page: next page. Writing steps: moves the cursor |
+| SELECT | Home screen: tempo. Settings page: next page. Writing steps (REC on, stopped), on the home screen or the SEQ page: moves the cursor to any step, empty ones too |
 | FX SEL ENV LFO GLO ARP SEQ | Open that settings page. Press it again, or HOME, to go back (FX pressed again is [MASTER FX](#master-fx), and once more goes back). SELECT goes on past SEQ to the MIDI, SETUP, PLAY and MASTER FX pages. SEL, ENV and ARP open theirs as they come up, since they have more to do held |
 | REC / PLAY | Loop: REC arms a take, again closes it, again overdubs. PLAY stops and starts it (with LAYERS, on an armed take it starts the take there and then, over the loop if there is one), and the loop is kept through a power-off. Step: REC turns step-write on and off, PLAY runs the pattern |
-| EDIT | Pins the knob strip on the home screen. On a settings page: back home with the strip up. Writing steps: leaves a rest |
+| EDIT | Pins the knob strip on the home screen. On a settings page: back home with the strip up. Writing steps, on the home screen or the SEQ page: leaves the step blank and moves on |
 | OCT − / + | Octave, three each way. Keys held go with it, without playing again. Press both for the middle octave |
 | MASTER | Volume of the speaker and headphones (USB records at full level). A ring in the middle of the screen shows it while it turns, marked GLOBAL |
 | hold EDIT, turn MASTER or SELECT | Volume of the instrument in hand, as you play it: what is already recorded keeps its own (the mixer, hold PLAY). The same ring, marked INSTRUMENT. MASTER sets it to where the knob stands, SELECT moves it a step a click. Holding EDIT alone shows where it stands |

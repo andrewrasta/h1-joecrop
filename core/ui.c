@@ -1099,6 +1099,12 @@ SMALL static APART void octave(int d)
     mark_dirty();
 }
 
+/* writing steps, on the home screen or, stopped, on the SEQ page: SELECT is the cursor and EDIT a rest */
+static int step_cursor_live(void)
+{
+    return seq.mode == SEQ_STEP && seq.write && (page == PG_HOME || (page == PG_SEQ && !seq.playing));
+}
+
 SMALL void h1_button(int btn, int down)
 {
     if (btn < 0 || btn >= H1_NBTN)
@@ -1149,7 +1155,7 @@ SMALL void h1_button(int btn, int down)
         if (btn == H1_BTN_ENV)
             open_page(PG_ENV);
         if (btn == H1_BTN_EDIT) {
-            if (seq.mode == SEQ_STEP && seq.write && page == PG_HOME)
+            if (step_cursor_live())
                 eng_post(EV_STEP_REST, 0);       /* writing steps: a rest */
             else if (page != PG_HOME) {          /* on a page: home, with the knob strip up (#49) */
                 page = PG_HOME;
@@ -1563,8 +1569,6 @@ SMALL static APART void set_param(int i, int v)
         mfx_pack();
     mark_dirty();
 }
-
-static int step_cursor_live(void) { return page == PG_HOME && seq.mode == SEQ_STEP && seq.write; }
 
 SMALL void h1_encoder(int enc, int d)
 {
@@ -2041,7 +2045,9 @@ SMALL static void draw_page(void)
     }
     if (page == PG_FX || page == PG_MASTER)
         g_text(13.0f, 43.0f, page == PG_FX ? "FX AGAIN: MASTER FX" : "FX OVER THE WHOLE MIX", 8.0f, 1.0f, 0.5f * intro, 0);
-    if (page == PG_SEQ) {
+    if (page == PG_SEQ && step_cursor_live())
+        g_text(13.0f, 43.0f, "SELECT: STEP   EDIT: LEAVE BLANK", 8.0f, 1.0f, 0.5f * intro, 0);
+    else if (page == PG_SEQ) {
         /* The sequencer's buttons do three things held or paired, more than the line holds: they go by
          * as a marquee, still for a moment when the page opens, then round and round. */
         const char *hint[4];
