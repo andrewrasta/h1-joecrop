@@ -212,14 +212,14 @@ static const uint8_t ORDER[NDRUM] = {OHAT, KICK, SNARE, CLAP, COW, TOML, TOMM, T
 
 static const f32 NEST[NDRUM] = {42, 92, 64, 17, 30, 29, 52, 21, 76, 24, 100, 11};
 
-static f32 hashf(uint32_t i)
+SMALL static f32 hashf(uint32_t i)
 {
     i = i * 747796405u + 2891336453u;
     i = ((i >> ((i >> 28) + 4u)) ^ i) * 277803737u;
     return (f32)((i ^ (i >> 22)) >> 8) * (1.0f / 16777216.0f);
 }
 
-static APART void layout(int algo, int i, f32 t, f32 *o)
+SMALL static APART void layout(int algo, int i, f32 t, f32 *o)
 {
     f32 a;
     o[0] = HOME[i][0]; o[1] = HOME[i][1]; o[2] = HOME[i][2]; o[3] = HOME[i][3];
@@ -273,7 +273,7 @@ static APART void layout(int algo, int i, f32 t, f32 *o)
 }
 
 /* one shape at (x, y), size s, turned by r; fill 0..1 floods it, a is the line */
-static APART void shape(int type, f32 x, f32 y, f32 s, f32 r, f32 fill, f32 a, f32 w)
+SMALL static APART void shape(int type, f32 x, f32 y, f32 s, f32 r, f32 fill, f32 a, f32 w)
 {
     f32 c = cos_turns(r), sn = sin_turns(r), xy[16];
     int i;

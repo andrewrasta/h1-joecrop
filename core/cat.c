@@ -4,6 +4,7 @@
  * The cat is outlines, traced from its sheet by tools/mock/cat_pack.py; the arms are drawn, to reach any key. */
 #include "internal.h"
 #include "gfx.h"
+#include "curve.h"
 #ifndef H1_HAMSTER
 #include "cat_data.h"
 
@@ -12,7 +13,6 @@
 #define SIZE 0.74f               /* of the sheet the cat is from */
 #define NFLOAT 4
 
-typedef struct Sp { f32 x, v; } Sp;
 typedef struct Paw {
     Sp x, y;
     f32 at, since, vel;          /* where its notes are, seconds since it struck, how hard */
@@ -34,51 +34,10 @@ static struct {
     int8_t who[NVOICE];          /* the paw on this voice's key, or -1 */
 } C;
 
-static SMALL f32 sp(Sp *s, f32 to, f32 hz, f32 z, f32 dt)
-{
-    int i;
-    for (i = 0; i < 4; i++)
-        spring_z(&s->x, &s->v, to, hz * H1_TAU, z, dt * 0.25f);
-    return s->x;
-}
-
-/* ---- curves -------------------------------------------------------------------------- */
-#define NPT 160
-static f32 pt[2 * NPT];
-static int np;
-static SMALL void curve(const f32 *q, int n, int closed, int steps)      /* smoothly through every one of them */
-{
-    int i, j, k, m = closed ? n : n - 1;
-    np = 0;
-    for (i = 0; i < m; i++) {
-        const f32 *g[4];
-        for (j = 0; j < 4; j++)
-            g[j] = &q[2 * (closed ? (i + j - 1 + n) % n : iclamp(i + j - 1, 0, n - 1))];
-        for (k = 0; k < steps && np < NPT - 1; k++, np++) {
-            f32 u = (f32)k / (f32)steps;
-            for (j = 0; j < 2; j++)
-                pt[2 * np + j] = 0.5f * (2.0f * g[1][j] + (g[2][j] - g[0][j]) * u + (2.0f * g[0][j] - 5.0f * g[1][j] + 4.0f * g[2][j] - g[3][j]) * u * u
-                                         + (3.0f * g[1][j] - g[0][j] - 3.0f * g[2][j] + g[3][j]) * u * u * u);
-        }
-    }
-    if (!closed) {
-        pt[2 * np] = q[2 * n - 2];
-        pt[2 * np + 1] = q[2 * n - 1];
-        np++;
-    }
-}
-
-static SMALL void inked(f32 a)                   /* what is in pt, filled over what is there */
-{
-    int16_t *o = g_area_pts();
-    uint16_t end = (uint16_t)np;
-    int i;
-    for (i = 0; i < 2 * np; i++)
-        o[i] = (int16_t)(clampf(pt[i], -400.0f, 700.0f) * 16.0f);
-    g_mode(G_PAINT);
-    g_area(&end, 1, a);
-    g_mode(G_MAX);
-}
+#define pt cv_pt
+#define np cv_n
+#define curve cv_curve
+#define inked cv_inked
 
 /* ---- the traced pieces --------------------------------------------------------------- */
 typedef struct Put { f32 x, y, xx, xy, yx, yy, jaw; } Put;      /* jaw: how far the mouth is open, 1 as drawn */
@@ -93,7 +52,7 @@ static SMALL void placed(Put *p, f32 x, f32 y, f32 kx, f32 ky, f32 turn)
 }
 
 /* a piece as it is put: moved by dx, dy of its own units, its shade and its ink as given */
-static void piece(const Put *p, const uint8_t *d, f32 dx, f32 dy, f32 shade, f32 a)
+SMALL static void piece(const Put *p, const uint8_t *d, f32 dx, f32 dy, f32 shade, f32 a)
 {
     uint16_t end[16];
     int16_t *o = g_area_pts();
@@ -179,7 +138,7 @@ static SMALL void tube(f32 r0, f32 r1, f32 out)
     g_poly(b + 2 * i, nb - i, 0, LINE, 1.0f);
 }
 
-static f32 edge(f32 x) { return 190.0f - 0.075f * (x - 120.0f); }          /* where the keys begin */
+SMALL static f32 edge(f32 x) { return 190.0f - 0.075f * (x - 120.0f); }          /* where the keys begin */
 
 /* an arm out over the keys, and its paw */
 static SMALL void arm(int i, int dn, f32 hy)

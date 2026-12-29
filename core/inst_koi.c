@@ -186,7 +186,7 @@ static const f32 PAD[5][4] = {                   /* x, y, radius, where the notc
 static f32 hsh(uint32_t n) { n = (n ^ 61u) ^ (n >> 16); n *= 9u; n ^= n >> 4; n *= 0x27d4eb2du; n ^= n >> 15; return (f32)(n & 0xFFFFu) * (1.0f / 65536.0f); }
 
 /* half the body's width along its length: a blunt head, widest at the shoulder, down to the wrist of the tail */
-static f32 fish_w(f32 u)
+SMALL static f32 fish_w(f32 u)
 {
     f32 t;
     if (u < 0.2f)
@@ -195,7 +195,7 @@ static f32 fish_w(f32 u)
     return 1.0f - 0.82f * t * (0.55f + 0.45f * t);
 }
 
-static void fish_place(Fish *f, int i, f32 seg)
+SMALL static void fish_place(Fish *f, int i, f32 seg)
 {
     int j;
     f32 x = 30.0f + 180.0f * hsh((uint32_t)i + 11u), y = 30.0f + 180.0f * hsh((uint32_t)i + 31u), s = (i & 1) ? -1.0f : 1.0f;
@@ -215,7 +215,7 @@ static void fish_place(Fish *f, int i, f32 seg)
     f->tr_t = 0.0f; f->tr_i = 0; f->chase = 0;
 }
 
-static void fish_move(Fish *f, int i, int algo, f32 R, f32 lev, f32 dt, uint32_t *rng)
+SMALL static void fish_move(Fish *f, int i, int algo, f32 R, f32 lev, f32 dt, uint32_t *rng)
 {
     f32 seg = R * 0.8f, hx = f->j[0][0], hy = f->j[0][1], dx, dy, d2, inv, cr, dot, amt, ang, want, base = R < 4.0f ? 30.0f : 15.0f + lev * 10.0f;
     int j;
@@ -279,7 +279,7 @@ static void fish_move(Fish *f, int i, int algo, f32 R, f32 lev, f32 dt, uint32_t
     }
 }
 
-static void fish_draw(const Fish *f, int i, f32 R, f32 dim, f32 linger)
+SMALL static void fish_draw(const Fish *f, int i, f32 R, f32 dim, f32 linger)
 {
     f32 D[NJ][2], Q[NJ][2], a = f->fa * dim, tri[6], sw, bx, by, px, py, fl, live = sat(f->sp * (1.0f / 40.0f));
     int j, s, style = i & 3, small = R < 4.0f, ntr;
@@ -394,7 +394,7 @@ static void fish_draw(const Fish *f, int i, f32 R, f32 dim, f32 linger)
     }
 }
 
-static void strike_at(f32 pitch, f32 hard, int algo, int nfish)
+SMALL static void strike_at(f32 pitch, f32 hard, int algo, int nfish)
 {
     int pc = ((int)(pitch + 0.5f) % 12 + 12) % 12, i, best = -1, second = -1;
     f32 x = 30.0f + sat((pitch - 53.0f) * (1.0f / 26.0f)) * 180.0f, y = 36.0f + (f32)((pc * 7) % 12) * (168.0f / 11.0f), bd = 1e9f, sd = 1e9f;
@@ -419,7 +419,7 @@ static void strike_at(f32 pitch, f32 hard, int algo, int nfish)
         }
 }
 
-static void pad_draw(int i, f32 t, f32 ripple)
+SMALL static void pad_draw(int i, f32 t, f32 ripple)
 {
     f32 x = PAD[i][0], y = PAD[i][1], r = PAD[i][2] * (1.0f + 0.05f * pad_kick[i] * sin_turns(t * 2.2f + (f32)i)), no = PAD[i][3] + 0.015f * sin_turns(t * 0.05f + (f32)i * 0.3f), tri[6];
     int j;
@@ -441,7 +441,7 @@ static void pad_draw(int i, f32 t, f32 ripple)
     }
 }
 
-static void petal(f32 cx, f32 cy, f32 an, f32 r0, f32 L, f32 w, f32 fill, f32 edge)
+SMALL static void petal(f32 cx, f32 cy, f32 an, f32 r0, f32 L, f32 w, f32 fill, f32 edge)
 {
     f32 c = cos_turns(an), s = sin_turns(an), q[8];
     q[0] = cx + c * r0; q[1] = cy + s * r0;
@@ -454,7 +454,7 @@ static void petal(f32 cx, f32 cy, f32 an, f32 r0, f32 L, f32 w, f32 fill, f32 ed
     g_poly(q, 4, 1, 1.0f, edge);
 }
 
-static void stone(const f32 *xy, int n, f32 cx, f32 cy)
+SMALL static void stone(const f32 *xy, int n, f32 cx, f32 cy)
 {
     static const f32 LV[6] = {0.07f, 0.15f, 0.1f, 0.2f, 0.08f, 0.13f};
     int i;
@@ -476,7 +476,7 @@ static void stone(const f32 *xy, int n, f32 cx, f32 cy)
 static f32 frog;
 static int frog_done;
 
-static APART void frog_run(const Vis *vis)
+SMALL static APART void frog_run(const Vis *vis)
 {
     f32 t = vis->t, u, j, fly, s, x, y, hx, hy, puff;
     int i;

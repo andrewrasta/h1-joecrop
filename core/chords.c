@@ -17,6 +17,7 @@
  * the panel's keys light for it. A chord gets to the shore about three seconds after it was played and breaks
  * there, the harder it was played the further up the sand. A sandpiper lives there, and something else does. */
 #include "internal.h"
+#include "beat.h"
 #ifdef __clang__                                 /* all of it small: the core is built for speed, and the time here is in the primitives */
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 #endif
@@ -131,7 +132,7 @@ int chords_on(void) { return C.on; }
 int chords_live(void)                            /* (a drum kit's keys stay its drums) */
 {
     const InstDef *d = insts[st.inst];
-    return C.on && d != &inst_bonk && d != &inst_tilt && d != &inst_plunk;
+    return C.on && d != &inst_bonk && d != &inst_tilt && d != &inst_plunk && !beat_live();
 }
 int chords_view(void) { return chords_live() && !C.hide; }
 void chords_flip(void) { C.hide ^= 1; }
@@ -144,7 +145,7 @@ static const Set *set_of(void)                   /* (KEYS SCALE counts for the f
     return s == 2 || s == 4 || s == 5 ? &BY_SCALE[0] : s == 6 ? &BY_SCALE[1] : &SETS[0];
 }
 
-static const char *qual_of(int q, int col)
+SMALL static const char *qual_of(int q, int col)
 {
     static const char *const N[6][NCOLOR] = {
         {"5", "", "SUS2", "SUS4", "ADD9", "6", "MAJ7", "MAJ7", "MAJ9", "MAJ11", "4THS", "5THS", ""},
@@ -163,7 +164,7 @@ typedef struct Chord {
     Name nm;
 } Chord;
 
-static void spell(int pc, int letter, uint8_t *l, int8_t *acc)
+SMALL static void spell(int pc, int letter, uint8_t *l, int8_t *acc)
 {
     static const uint8_t NAT[7] = {0, 2, 4, 5, 7, 9, 11}, EASY[12] = {0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6};
     int a = (pc - NAT[letter] + 18) % 12 - 6;
@@ -177,7 +178,7 @@ static void spell(int pc, int letter, uint8_t *l, int8_t *acc)
 
 /* SLASH: the triad a fifth over the root, over the root (C over F), its third and fifth from the set's scale. F# G# A#
  * go to the triad: minor or major, a seventh (for its fifth), its third suspended. Gives how far up it is. */
-static int slash(const Set *s, int r, int q, int mod, Chord *h)
+SMALL static int slash(const Set *s, int r, int q, int mod, Chord *h)
 {
     int up = TONE[q][1], third = q == M || q == H ? 4 : 3, fifth = 7, uq;
 #define IN(n) (s->scale >> ((r + up + (n)) % 12) & 1u)
@@ -203,7 +204,7 @@ static int slash(const Set *s, int r, int q, int mod, Chord *h)
 }
 
 /* a key's chord, in COLOR, with what F# G# A# do to it */
-static void make(int deg, int mod, Chord *h)
+SMALL static void make(int deg, int mod, Chord *h)
 {
     /* the letter a key is written from, C 0 to B 6: C Db D Eb E F F# G Ab A Bb B, and in minor C# F# G#; and
      * how many letters up a chord so many semitones over it is */
@@ -307,7 +308,7 @@ static int above(const int *n, int skip, int v)  /* v, an octave or more up: the
     } while (i < NV);
     return v;
 }
-static int below(const int *n, int skip, int v)
+SMALL static int below(const int *n, int skip, int v)
 {
     int i;
     do {
@@ -317,7 +318,7 @@ static int below(const int *n, int skip, int v)
     } while (i < NV);
     return v;
 }
-static void sort(int *n)
+SMALL static void sort(int *n)
 {
     int i, j, v;
     for (i = 1; i < NV; i++)
@@ -328,7 +329,7 @@ static void sort(int *n)
             n[j - 1] = v;
         }
 }
-static void place(const Chord *h, uint8_t *to)
+SMALL static void place(const Chord *h, uint8_t *to)
 {
     int n[NV], i, k, bass, spread = C.k[1];
     for (i = 0; i < NV; i++)
@@ -394,7 +395,7 @@ static void let_go(int key_too)                  /* the notes sent, taken back *
         C.go = -1;
     }
 }
-void chords_stop(void)
+SMALL void chords_stop(void)
 {
     if (C.latched)
         eng_post(EV_UNLATCH, 0);
@@ -402,13 +403,13 @@ void chords_stop(void)
 }
 /* The four knobs are saved in the first two instruments' spare bytes, each 1 up: a state from before CHORDS has zeros
  * there, and takes them as new. (Whether CHORDS is on is not kept: h1 starts with it off.) */
-void chords_pack(void)
+SMALL void chords_pack(void)
 {
     st.ip[0].mix[1] = (uint8_t)((C.k[0] | C.k[1] << 4) + 1);
     st.ip[0].mix[2] = (uint8_t)(C.k[2] + 1);
     st.ip[1].mix[1] = (uint8_t)(C.k[3] + 1);
 }
-static void unpack(void)
+SMALL static void unpack(void)
 {
     int a = st.ip[0].mix[1] - 1, b = st.ip[0].mix[2] - 1, c = st.ip[1].mix[1] - 1;
     C.k[0] = (uint8_t)(a >= 0 && (a & 15) < NCOLOR ? a & 15 : SEVENTH);
@@ -416,7 +417,7 @@ static void unpack(void)
     C.k[2] = (uint8_t)(b >= 0 && b <= 100 ? b : 25);
     C.k[3] = (uint8_t)(c >= 0 && c < NSET ? c : 0);
 }
-void chords_init(void)
+SMALL void chords_init(void)
 {
     C.on = C.hide = C.latched = C.crab = 0;
     C.key = C.go = -1;
@@ -425,7 +426,7 @@ void chords_init(void)
     C.n = 0;
     unpack();
 }
-void chords_move(void)
+SMALL void chords_move(void)
 {
     const ChEv *e = EVN(C.n - 1);
     int shift, up, i;
@@ -450,7 +451,7 @@ static f32 strand_y(const ChEv *e, int v, f32 age) { return lerpf(e->from[v], no
 static int order_n(const char *o) { int n = 0; while (o[n]) n++; return n; }
 
 /* what would follow: the next in the set's order, and what else goes well after the last */
-static void suggest(void)
+SMALL static void suggest(void)
 {
     const Set *s = set_of();
     int n = order_n(s->order), i, j, k, deg = C.n ? EVN(C.n - 1)->deg : 0;
@@ -480,7 +481,7 @@ static void suggest(void)
     }
 }
 
-static void strike(int key, int deg, int grp, int vel, int mod)
+SMALL static void strike(int key, int deg, int grp, int vel, int mod)
 {
     ChEv *e = EVN(C.n), *was = C.n ? EVN(C.n - 1) : 0;
     Chord h;
@@ -528,7 +529,7 @@ static void again(int key, int mod)              /* the chord held, there and th
 
 /* C# and D#: one back or on in the set's order. Without one, D# takes what follows best, C# the last but one. */
 static int stepping(int key) { return key == 8 || key == 20 ? -1 : key == 10 || key == 22 ? 1 : 0; }
-static void step_key(int key, int vel)
+SMALL static void step_key(int key, int vel)
 {
     const char *o = set_of()->order;
     int n = order_n(o), dir = stepping(key), deg = 0;
@@ -542,7 +543,7 @@ static void step_key(int key, int vel)
     strike(C.key >= 0 && !stepping(C.key) ? C.key : key, deg, C.go_grp, vel, C.alt);       /* (a white key held keeps it) */
 }
 
-void chords_key(int key, int down, int vel)
+SMALL void chords_key(int key, int down, int vel)
 {
     int w, held = C.n && (C.key >= 0 || C.latched), note = (key + 5) % 12, mod = note == 6 ? MOD_FLIP : note == 8 ? MOD_SEVENTH : note == 10 ? MOD_SUS : 0;
     if (mod) {
@@ -620,7 +621,7 @@ void chords_beat(f32 beat)            /* (the sequencer going, on its bar lines)
     }
 }
 
-int chords_toggle(void)
+SMALL int chords_toggle(void)
 {
     chords_stop();
     C.on ^= 1;
@@ -631,14 +632,14 @@ int chords_toggle(void)
     return C.on;
 }
 
-void chords_loaded(void)
+SMALL void chords_loaded(void)
 {
     let_go(1);
     unpack();
     C.pos = -1;
     suggest();
 }
-void chords_reset(void)
+SMALL void chords_reset(void)
 {
     st.ip[0].mix[1] = st.ip[0].mix[2] = st.ip[1].mix[1] = 0;
     unpack();
@@ -647,7 +648,7 @@ void chords_reset(void)
 }
 
 static const uint8_t KMAX[4] = {NCOLOR - 1, NSPREAD - 1, 100, NSET - 1};
-const char *chords_knob(int i, int *v, int *max, const char **text)
+SMALL const char *chords_knob(int i, int *v, int *max, const char **text)
 {
     static const char *const N[4] = {"COLOR", "SPREAD", "STRUM", "SET"}, *const SP[NSPREAD] = {"CLOSE", "1ST INV", "2ND INV", "DROP 2",
                              "DROP 3", "OPEN", "WIDE", "LOW ROOT"};
@@ -659,7 +660,7 @@ const char *chords_knob(int i, int *v, int *max, const char **text)
     *text = i == 0 ? Z[C.k[0]] : i == 3 ? set_of()->name : i == 1 ? SP[C.k[1]] : 0;
     return N[i];
 }
-void chords_turn(int i, int v)
+SMALL void chords_turn(int i, int v)
 {
     i &= 3;
     v = iclamp(v, 0, KMAX[i]);
@@ -676,7 +677,7 @@ void chords_turn(int i, int v)
 }
 
 /* the panel's keys: 1 lit (the one down, and what would follow best), 0 the two other good ones */
-uint32_t chords_leds(int lit)
+SMALL uint32_t chords_leds(int lit)
 {
     uint32_t m = 0;
     int w;
@@ -694,7 +695,7 @@ uint32_t chords_leds(int lit)
     return m;
 }
 
-void chords_ink(uint8_t rgb[3])
+SMALL void chords_ink(uint8_t rgb[3])
 {
     int c;
     f32 u;
@@ -779,7 +780,7 @@ typedef char the_scratch_holds_the_shore[H1_SCRATCH_N >= 2 * FB_H ? 1 : -1];
 static f32 secs(uint32_t t) { return (f32)(int32_t)(now - t) * 0.001f; }
 static f32 hs(uint32_t x) { x = x * 2654435761u; x ^= x >> 15; x *= 2246822519u; x ^= x >> 13; return (f32)(x >> 8) * (1.0f / 16777216.0f); }
 /* a run of one row's pixels, straight into the picture: the shore is a few of these a row */
-static void span(int y, f32 x0, f32 x1, f32 a)
+SMALL static void span(int y, f32 x0, f32 x1, f32 a)
 {
     uint8_t *row = &g_fb[y * FB_W];
     int xa, xb, x, v = (int)(sat(a * veil) * 255.0f);
@@ -1151,7 +1152,7 @@ SMALL void chords_draw(f32 dt, f32 dim, int still)
 }
 
 /* every frame, shown or not: HOLD switched off lets go; what came long ago stays ten minutes old, so the clock can go round */
-void chords_frame(uint32_t ms)
+SMALL void chords_frame(uint32_t ms)
 {
     static uint32_t key_was;
     uint32_t key_is = (uint32_t)st.keys[0] | (uint32_t)st.keys[1] << 8 | (uint32_t)opt[OPT_TRANS] << 16;

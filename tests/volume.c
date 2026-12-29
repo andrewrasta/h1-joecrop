@@ -204,6 +204,8 @@ int main(void)
     }
     CHECK(quiet == NINST, "and turned down under the hand, every instrument is quieter");
     for (i = 0; i < NINST; i += 3) {
+        if (!strcmp(insts[i]->name, "808"))      /* (its keys write steps, not the loop: tests/beat.c) */
+            continue;
         /* LAYERS: the loop was played on one instrument and another is in hand. The loop follows its own
          * instrument's volume, and what the hand plays on the other is as loud as ever. */
         Heard full = taken(T_LAYER, i, 100), half = taken(T_LAYER, i, 50), none = taken(T_LAYER, i, 0);

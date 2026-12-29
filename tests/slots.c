@@ -248,7 +248,7 @@ int main(void)
     /* a slot from before the state went in: its loop and song, the settings left as they are */
     {
         uint32_t lp = 12u + 8u * ((uint32_t)slot[2][6] | (uint32_t)slot[2][7] << 8);
-        slot_n[2] = lp + H1_SONG_MAX;
+        slot_n[2] = lp + H1_SONG_MAX - H1_BEAT_N;
         st.glo[0] = 131;
         CHECK(!strcmp(with(H1_BTN_SEL, 4), "LOADED 3") && eng_seq_has(st.inst) && st.glo[0] == 131,
               "an old slot: the loop back, the tempo left");

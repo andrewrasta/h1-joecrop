@@ -211,7 +211,7 @@ static f32 pk_x, pk_y, pk_vx, pk_vy, pk_side = 1.0f, pk_off, pk_offv, pk_ang[2],
 static int pk_str;
 static uint32_t seen;
 
-static APART void layout(int algo, int i, f32 *e)
+SMALL static APART void layout(int algo, int i, f32 *e)
 {
     f32 fi = (f32)i;
     switch (algo) {

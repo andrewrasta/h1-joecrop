@@ -147,13 +147,13 @@ static inline f32 nearness(int algo, f32 dx, f32 dy, f32 ir)
 
 /* how far along a cell's edge, in pixels, the level is crossed, from the corner worth a to the one worth b
  * (an edge it does not cross, with both corners the same, is never drawn: any number will do, but a real one) */
-static f32 cross(f32 a, f32 b)
+SMALL static f32 cross(f32 a, f32 b)
 {
     f32 d = a - b;
     return d != 0.0f ? (f32)CELL * a / d : 0.0f;
 }
 
-static void contour(f32 level, f32 w, f32 a)
+SMALL static void contour(f32 level, f32 w, f32 a)
 {
     int i, j;
     for (j = 0; j < GN - 1; j++) {

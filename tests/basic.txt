@@ -38,6 +38,9 @@ tap FX
 wait 100
 said PAGE
 tap FX
+wait 200
+said REVERB. SIZE
+tap FX
 wait 100
 said HOME
 # CC 119 from the computer: the reader is told how long frames and sound take

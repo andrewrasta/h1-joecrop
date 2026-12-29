@@ -8,7 +8,11 @@
 #define NVOICE 8
 #define NSTEP 64                 /* the step sequencer's pattern, at most */
 #define NSNOTE 8                 /* notes a step holds, at most */
+#ifdef H1_808
+#define NINST 16                 /* (the 808 and its grid: beat.h) */
+#else
 #define NINST 15
+#endif
 #define PIANO(i) ((i) == 14)         /* MOCHI: its SUSTAIN is a pedal (piano_env) */
 #define NALGO 9                  /* algorithms an instrument may have: eight each, and LAVA (HOOVER) and MOCHI (GRAND) a ninth */
 #define NLAYER 16                /* recorded layers, each with its own settings */
@@ -70,8 +74,8 @@ typedef struct InstParams {
     uint8_t arp[4];              /* mode, rate, range, gate */
     uint8_t mix[3];              /* [IP_CUT] 0..100: how far the instrument is turned down. Its volume is 100 less
                                   * that, kept this way round so a state saved before there was one (a zero here)
-                                  * is at full. The other two: spare, zero, but for the first two instruments',
-                                  * which keep CHORDS' four knobs (chords_pack). */
+                                  * is at full. The other two: spare, zero, but for the first five instruments':
+                                  * CHORDS' four knobs (chords_pack), LIVE's pan, MASTER FX (mfx_pack). */
 } InstParams;
 #define IP_CUT 0
 
@@ -93,12 +97,20 @@ typedef struct Layer {
     uint8_t knob[4];
     uint8_t env[4];
     uint8_t lfo[4];
-    uint8_t rsv[2];              /* [0] how far it is turned down, 0..100 (0: full); [1] LAY_MUTE, LAY_SOLO (0.3.1) */
+    uint8_t rsv[2];              /* [0] how far it is turned down, 0..100 (0: full); [1] LAY_MUTE, LAY_SOLO (0.3.1),
+                                  * and its place left to right above them (LAY_PAN) */
 } Layer;
 /* An FM index by the note's velocity: the full index at 127 (every key of the panel), 0.3 of it at the softest */
 #define VEL_FM(v) (0.3f + 0.7f * (f32)(v)->vel * (1.0f / 127.0f))
 #define LAY_MUTE 1u
 #define LAY_SOLO 2u
+/* A place left to right, -31..31 of 31: a layer's in the six bits over its mute and solo (0: the middle, as in a layer
+ * saved before there was one), and that of what is played live in a spare byte of the state's (0: the middle). */
+#define PAN_MAX 31
+#define LAY_PAN(l) (((int)((l)->rsv[1] >> 2) ^ 32) - 32 < -PAN_MAX ? 0 : ((int)((l)->rsv[1] >> 2) ^ 32) - 32)
+#define LAY_PAN_BITS(p) ((uint8_t)(((uint32_t)(p) & 63u) << 2))
+#define LIVE_PAN_AT st.ip[2].mix[1]
+#define LIVE_PAN (LIVE_PAN_AT >= 1 && LIVE_PAN_AT <= 2 * PAN_MAX + 1 ? (int)LIVE_PAN_AT - PAN_MAX - 1 : 0)
 
 /* SONG (0.4.0): parts made of the layers. Each part is the layers it lets be heard; with the song on, the
  * parts play one after another, each as long as its longest layer (lay_len), the last back to the first. A layer
@@ -230,7 +242,7 @@ typedef struct InstDef {
 } InstDef;
 
 extern const InstDef inst_pip, inst_bonk, inst_urchin, inst_twang, inst_lava, inst_knot, inst_ink, inst_tide,
-                     inst_bard, inst_turbo, inst_cozy, inst_koi, inst_tilt, inst_plunk, inst_mochi;
+                     inst_bard, inst_turbo, inst_cozy, inst_koi, inst_tilt, inst_plunk, inst_mochi, inst_eight;
 extern const InstDef *const insts[NINST];
 /* how many algorithms an instrument has: eight, or nine where it names a ninth */
 #define NALGOS(i) (insts[i]->algo[NALGO - 1] ? NALGO : NALGO - 1)
@@ -238,8 +250,9 @@ extern const InstDef *const insts[NINST];
 static inline int part_ok(uint32_t p) { return PART_SOME(p) && PART_ALGO(p) < NALGOS(PART_INST(p)); }
 
 /* ---- settings pages ------------------------------------------------------------------- */
-enum { PG_HOME, PG_FX, PG_KEYS, PG_ENV, PG_LFO, PG_GLO, PG_ARP, PG_SEQ, PG_MIDI, PG_SETUP, PG_PLAY, NPAGE };
-#define PG_BUTTONS PG_MIDI       /* the pages from here on have no button: SELECT goes on to them from SEQ */
+enum { PG_HOME, PG_FX, PG_KEYS, PG_ENV, PG_LFO, PG_GLO, PG_ARP, PG_SEQ, PG_MIDI, PG_SETUP, PG_PLAY, PG_MASTER, NPAGE };
+#define PG_BUTTONS PG_MIDI       /* the pages from here on have no button of their own: SELECT goes on to them from SEQ
+                                  * (and FX, pressed on its page, to MASTER FX) */
 
 /* The MIDI and SETUP pages' settings (0.3.1): each 0 as it was before them. Saved packed in H1State.rsv, so
  * the state stays version 9 and a 0.3.0 reads it (and leaves them off). */
@@ -251,6 +264,11 @@ enum { CLOCK_OFF, CLOCK_IN, CLOCK_OUT };
 extern uint8_t opt[NOPT];
 void opt_unpack(void);
 void opt_pack(void);
+/* MASTER FX: over the whole mix. Saved in the fourth and fifth instruments' spare bytes, each 1 up (0: as new). */
+enum { MFX_REVERB, MFX_SIZE, MFX_DAMP, MFX_FILTER, NMFX };   /* (SIZE 0, AUTO: the room follows the largest SPACE) */
+extern uint8_t mfx[NMFX];
+void mfx_unpack(void);
+void mfx_pack(void);
 #define EGGS_ON (!opt[OPT_EGGS])
 enum { PK_PCT, PK_ENUM, PK_INT };
 
@@ -286,6 +304,7 @@ enum { EV_NOTE_ON = 1, EV_NOTE_OFF, EV_PANIC, EV_INST, EV_UNLATCH, EV_REC, EV_PL
        EV_LOAD,                  /* a slot's record in place of what is there (eng_load_p, slot_take; none: as new),
                                   * on playing if it played */
        EV_CHORD,                 /* a chord's note: bit 7 one after its first, 16..22 velocity, 24..31 when, in 2 ms */
+       EV_DRUM,                  /* a drum of the 808 struck by hand: a = which, bit 7 hard */
        EV_TAP };                 /* a tap of tap tempo (EDIT held, the first key) */
 extern const void *volatile eng_load_p;
 extern volatile uint32_t eng_load_n;
@@ -358,7 +377,7 @@ int eng_loop_used(void);                         /* main loop: the loop's events
 uint32_t eng_loop_full(void);                    /* main loop: moves each time a full loop turns a note away */
 void eng_render(int32_t *lr, uint32_t n);
 void eng_stems(int16_t *(*get)(uint32_t off, uint32_t *run), uint32_t stride);
-void eng_layer_act(f32 *act);
+void eng_layer_act(f32 *act);                    /* NLAYER + 1 of them: the last is what is played live */
 void eng_snapshot(Vis *vis);                     /* main loop: copy what the picture needs */
 uint32_t eng_sounding_lo(void);                  /* notes sounding, as key bits for the LEDs */
 int eng_seq_leds(uint32_t *out, int page_open, int blink);   /* the pattern on the white keys; 0: not showing */

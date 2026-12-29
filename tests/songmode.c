@@ -109,7 +109,7 @@ int main(void)
     p = (const uint8_t *)h1_loop(&n);
     memcpy(blob, p, n);
     p = (const uint8_t *)h1_song(&ns);
-    CHECK(ns == H1_SONG_MAX, "the song's size");
+    CHECK(ns == H1_SONG_MAX - H1_BEAT_N, "the song's size");
     memcpy(blob + n, p, ns);
     memcpy(old, blob, n + ns);
     tap(H1_BTN_PLAY);                            /* (stop) */

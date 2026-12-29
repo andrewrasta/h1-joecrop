@@ -13,6 +13,7 @@ core/        the whole firmware: portable C99, single-precision float, no libc, 
   mochi_data.h  the overtones and hammer of MOCHI's GRAND (written by tools/mock/mochi/pack.py)
   cat.c        MOCHI's picture, from outlines (cat_data.h, written by tools/mock/cat_pack.py); hamster.c is
                another for it, built with -DH1_HAMSTER
+  beat.c, inst_eight.c   an 808 with a step grid on the screen, built with -DH1_808 (off as it comes)
   str.h        the string those recordings' plucks are fed into
 port/rfm1/   the core as an .rfm1 (WebAssembly behind the fm1core ABI) for the FM-1 browser simulator
 port/host/   a script runner that writes images and WAVs: where art is tuned and tests run
@@ -193,7 +194,9 @@ block), so a layer keeps its instrument's FX whatever is in hand. The echo's fee
 instrument in hand and those heard in the last two seconds or on a playing layer (`FX_HOLD`), so the echo
 between a drum layer's hits keeps its repeats. TIME is everyone's: `st.seq[7]`, TIME + 1, saved with the
 state and the loop's song; 0 there is a state or a loop from before, which takes the TIME the instrument in
-hand had (`time_tidy`). The reverb stops running once nothing has been sent to it for longer than its
+hand had (`time_tidy`). MASTER FX (`mfx`, in spare bytes of the state, `mfx_pack`) adds
+the whole mix to the reverb's input, can set the room and its damping outright, and runs `fx_tone` over the
+lot after `fx_block`. The reverb stops running once nothing has been sent to it for longer than its
 longest tail. An instrument that is not in hand and has gone quiet keeps
 its `post` running for a third of a second, fading, so its tail is not cut. The snapshot for the picture
 leaves out the voices of other instruments.

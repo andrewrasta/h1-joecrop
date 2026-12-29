@@ -232,12 +232,12 @@ to a DAW. Hold both again to go back. It's never kept, so the FM-1 always starts
 | ALGORITHM | One of the instrument's eight algorithms. Each keeps its own four knob settings |
 | KNOB 1–4 | Home screen: the instrument's four live modulations. Settings page: its four columns |
 | SELECT | Home screen: tempo. Settings page: next page. Writing steps: moves the cursor |
-| FX SEL ENV LFO GLO ARP SEQ | Open that settings page. Press it again, or HOME, to go back. SELECT goes on past SEQ to the MIDI, SETUP and PLAY pages. SEL, ENV and ARP open theirs as they come up, since they have more to do held |
+| FX SEL ENV LFO GLO ARP SEQ | Open that settings page. Press it again, or HOME, to go back (FX pressed again is [MASTER FX](#master-fx), and once more goes back). SELECT goes on past SEQ to the MIDI, SETUP, PLAY and MASTER FX pages. SEL, ENV and ARP open theirs as they come up, since they have more to do held |
 | REC / PLAY | Loop: REC arms a take, again closes it, again overdubs. PLAY stops and starts it (with LAYERS, on an armed take it starts the take there and then, over the loop if there is one), and the loop is kept through a power-off. Step: REC turns step-write on and off, PLAY runs the pattern |
 | EDIT | Pins the knob strip on the home screen. On a settings page: back home with the strip up. Writing steps: leaves a rest |
 | OCT − / + | Octave, three each way. Keys held go with it, without playing again. Press both for the middle octave |
 | MASTER | Volume of the speaker and headphones (USB records at full level). A ring in the middle of the screen shows it while it turns, marked GLOBAL |
-| hold EDIT, turn MASTER or SELECT | Volume of the instrument in hand. The same ring, marked INSTRUMENT. MASTER sets it to where the knob stands, SELECT moves it a step a click. Holding EDIT alone shows where it stands |
+| hold EDIT, turn MASTER or SELECT | Volume of the instrument in hand, as you play it: what is already recorded keeps its own (the mixer, hold PLAY). The same ring, marked INSTRUMENT. MASTER sets it to where the knob stands, SELECT moves it a step a click. Holding EDIT alone shows where it stands |
 | hold EDIT, tap the first key | Tap tempo. While EDIT is held the tempo is shown under the ring (`120 BPM`), flashing on the beat, and the first key (F3) pulses with it; tap that key and TEMPO follows from the second tap (the last four taps' average; a pause of two seconds starts again). Stopped, the beat starts at your tap. With CLOCK IN the outside clock has the tempo: it says `CLOCK IN` and the taps change nothing |
 | hold SEQ | Swap LOOP and STEP |
 | hold ARP | CHORDS on and off (`CHORDS ON`): a white key plays a chord. The ARP button stays lit while it's on. See [Chords](#chords) |
@@ -245,7 +245,7 @@ to a DAW. Hold both again to go back. It's never kept, so the FM-1 always starts
 | hold LFO | LFO FREE, SYNC, KEY and round, for the instrument in hand. SYNC: RATE is a note length, 8 bars to 1/32 (dotted and triplets too), at the tempo (MIDI clock's, with CLOCK IN), and the LFO starts from the top as the sequencer does. KEY: RATE in Hz as FREE, and a note played with none held starts the LFO from the top (legato notes leave it going). Switching takes RATE to the nearest speed |
 | SEQ + REC | LAYERS on and off (on by default): with it on, each take keeps its own instrument, algorithm and settings |
 | hold REC | Clear the loop or the pattern. With LAYERS on: clear the newest layer of the instrument in hand (`LAYER 3 CLEARED`), and each hold after the one before it, till none is left. Keep holding to three seconds and the screen asks `TAP REC: CLEAR ALL`: tap REC within three seconds to clear everything, or any other button to keep it |
-| hold PLAY | With LAYERS on: the layer view. The white keys are the layers: tap one to mute it, hold one to solo it, hold one and turn SELECT for its volume, hold one and press REC to clear it. A quick tap of PLAY still stops and starts |
+| hold PLAY | With LAYERS on: the mixer. A fader for each layer, and LIVE for what you play. KNOB 1 is LIVE's volume and KNOB 2 its place left to right. The white keys are the layers: hold one and turn KNOB 1 (or SELECT) for its volume and KNOB 2 for its place, tap one to mute it, hold one to solo it, hold one and press REC to clear it. A quick tap of PLAY still stops and starts |
 | hold PLAY longer | With LAYERS on: past about half a second the view's corners are marked, and the view stays when PLAY is let go, so PLAY needn't be held for any of the above. A tap of PLAY still stops and starts; hold PLAY again (it closes as the hold passes the same mark) or press any other button to close it |
 | hold PLAY, press OCT+ / OCT- / EDIT | SONG: OCT+ makes a part of the layers heard now (up to 16), OCT- takes the last part off, EDIT turns the song on and off. On, the parts play in order, round and round, each as long as its longest layer |
 | hold HOME | Silence everything, and show the battery on the white keys while you hold it: they light from the left, four keys a bar (a quarter lit is the last bar). On USB power a light sweeps across them, trailing off, again and again. The keys go back as soon as you let go. The same shows when the FM-1 starts: two seconds, or one sweep on USB power. On the last bar the screen says `BATTERY LOW`, again every five minutes until it's charged |
@@ -257,7 +257,7 @@ to a DAW. Hold both again to go back. It's never kept, so the FM-1 always starts
 | hold SAVE or SEL | The slots, on the screen and on the white keys: lit where a slot holds something, glowing where it is empty. Each slot's card has a dot for each of its layers (a muted one dim). The slot last loaded or stored pulses, its number and its key |
 | hold ENV | Reset the algorithm in hand: its four knobs go back to how they came |
 | hold ENV for two seconds | Reset this instrument: every algorithm's knobs, and its FX, ENV, LFO and ARP pages |
-| hold ENV for four seconds | Reset every instrument, and the KEYS and GLOBAL pages. The sequencer and what it holds are left alone. To start over with everything, the loop too, load an empty slot |
+| hold ENV for four seconds | Reset every instrument, CHORDS, and the KEYS, GLOBAL and MASTER FX pages. The sequencer and what it holds are left alone. To start over with everything, the loop too, load an empty slot |
 
 A button with a hold does its tap when you let go, so holding SEQ or GLO never opens the page, and
 holding EDIT never pins the strip.
@@ -283,9 +283,19 @@ which starts on TOUCH.
 | 4 | TRANSP | The panel's keys up or down to 12 semitones. Scale and root stay on the keys you play, so a shape you know plays in another key |
 
 The four knobs belong to the algorithm. Turn ALGORITHM and they stand where you last left them on
-that algorithm, not where they were on the one before. The settings pages (all but the FX
-page's TIME, which is everyone's) and the instrument's volume belong to the instrument: the volume is saved with it, and resetting the instrument puts it
+that algorithm, not where they were on the one before. The settings pages (all but MASTER FX and the FX
+page's TIME, which are everyone's) and the instrument's volume belong to the instrument: the volume is saved with it, and resetting the instrument puts it
 back to full.
+
+<a id="master-fx"></a>**MASTER FX** (press FX twice) is over the whole mix: every layer and what you play. It's saved with
+everything else, a slot keeps its own, and as it comes it does nothing.
+
+| Knob | Setting | What it does |
+|---|---|---|
+| 1 | REVERB | Sends the whole mix to the reverb, on top of each instrument's own SPACE |
+| 2 | SIZE | The room, for everything in the reverb: from under half a second to about seven. AUTO, below 1 and where it starts, is as before: the room grows with the largest SPACE (or REVERB) playing |
+| 3 | DAMP | How dark the room is: down for a bright tail, up for a soft one that loses its top as it dies away. 50 is as before |
+| 4 | FILTER | One knob over everything, echoes and reverb too: down takes the top off, up takes the bottom out, 0 is off |
 
 **LAYERS** gives the sequencer more than one instrument, and it's on unless you turn it off with
 SEQ + REC. Record a loop, change the instrument (or just its knobs), press REC and play over it:
@@ -297,12 +307,12 @@ the same way: each run of step-write is a layer.
 
 Each layer keeps its own instrument, algorithm, four knobs, ENV and LFO, as they stood when its
 take ended. Record a bass on COZY, turn COZY into a pad and record over it: the bass stays a bass.
-Up to sixteen layers. The FX page is the instrument's too, and its layers share it with its volume: TONE
+Up to sixteen layers. Each layer has its own volume and place left to right, and starts at the ones it was played at;
+after that the instrument's volume no longer moves it (hold PLAY for the mixer). The FX page is the instrument's, and its layers share it: TONE
 is over the instrument's own sound, and ECHO and SPACE are how much of it goes to the one echo and the
 one reverb that everything shares. Their repeats and their room are those of the largest ECHO and
-SPACE playing, and TIME is the same for everyone. So a drum layer keeps its echo when you change to a
-dry lead, and turning the lead's ECHO up doesn't touch the drums'. The instrument's volume is shared by its layers (hold EDIT and turn MASTER or SELECT to sit one
-instrument under another). The eight voices are shared by all the layers, and a step holds eight
+SPACE playing (unless MASTER FX sets the room), and TIME is the same for everyone. So a drum layer keeps its echo when you change to a
+dry lead, and turning the lead's ECHO up doesn't touch the drums'. The eight voices are shared by all the layers, and a step holds eight
 notes in all. With the ARP on, the loop records the notes the arpeggiator played.
 A loop is FREE or 1 to 128 bars (BARS on the SEQ page, FREE to start with) and holds 1,024 notes across all its layers; a note
 that doesn't fit says `LOOP FULL` on the screen instead of going missing. With LAYERS on and a loop

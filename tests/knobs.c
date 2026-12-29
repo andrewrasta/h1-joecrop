@@ -272,6 +272,8 @@ int main(void)
      * MOTION and DRIVE: with those two the same, a loop does not hear BARK and BELL turned. */
     for (i = 0; i < NINST; i++) {
         const char *nm = insts[i]->name;
+        if (!strcmp(nm, "808"))                  /* (its keys write steps, its knobs are each drum's: tests/beat.c) */
+            continue;
         int shared = !strcmp(nm, "COZY") || !strcmp(nm, "KOI") || !strcmp(nm, "PIP") || !strcmp(nm, "BARD");
         h1 = loop_heard(i, K1, K2);
         h2 = loop_heard(i, K1, strcmp(nm, "MOCHI") ? K3 : K4);

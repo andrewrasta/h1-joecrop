@@ -106,7 +106,7 @@ int main(void)
     p = (const uint8_t *)h1_loop(&ls);
     memcpy(lblob, p, ls);
     p = (const uint8_t *)h1_song(&ss);
-    CHECK(ss == H1_SONG_MAX, "the song's size");
+    CHECK(ss == H1_SONG_MAX - H1_BEAT_N, "the song's size");
     memcpy(lblob + ls, p, ss);
     h1_loop_saved();
     CHECK(!h1_loop_dirty(), "clean once saved");
