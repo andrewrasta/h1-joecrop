@@ -2,9 +2,9 @@
 # signed with build provenance, so The Firmware Hub shows them as built from source. After fm1-base's
 # template (base/template/.github/workflows/release.yml).
 #
-# A pushed tag vX.Y.Z builds h1-X.Y.Z.fwsc (identity FM-1_482XXYYZZ), runs tests/run_tests.sh, attests the
+# A pushed tag vX.Y.Z builds h1-X.Y.Z.fwsc (identity FM-1_483XXYYZZ), runs tests/run_tests.sh, attests the
 # package and publishes the release. "Run workflow" by hand builds a development package (h1.fwsc, identity
-# FM-1_48200) as the run's "packages" artifact, with no release: the one to try on an FM-1 before tagging.
+# FM-1_48300) as the run's "packages" artifact, with no release: the one to try on an FM-1 before tagging.
 # Go through docs/RELEASE-CHECKLIST.md before any tag.
 name: Build and attest firmware
 

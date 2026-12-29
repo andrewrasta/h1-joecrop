@@ -1,9 +1,9 @@
 # h1 (or handy-1)
 
 A fork of [Robert-K's fork](https://github.com/Robert-K/h1) of [Jake Handy's h1](https://github.com/jakehandy/h1).
-It has everything in both, and the changes below. **They aren't in a release yet:** to get them, build the
-firmware from this repo ([For developers](#for-developers)). Robert-K's [latest release](https://github.com/Robert-K/h1/releases/latest)
-installs without building ([Install](#install)), but has only the second list. The Firmware Hub's h1 card installs upstream h1, with neither.
+It has everything in both, and the changes below. [Install](#install) it from this repo's
+[latest release](https://github.com/joecrop/h1/releases/latest). The Firmware Hub's h1 card installs upstream h1,
+without either fork's changes.
 
 ## What this fork adds
 
@@ -54,7 +54,7 @@ record h1 straight into a computer or a phone. MIDI in works over USB and the TR
 at their velocity, and CC 20 to 23 turn the four knobs. MIDI out is USB only, on channel 1: the
 FM-1's TRS jack is an input. See [USB audio and MIDI](#usb-audio-and-midi).
 
-[![Download Robert-K's release](https://img.shields.io/github/v/release/Robert-K/h1?label=Robert-K%27s%20release&style=for-the-badge&color=c8ff4a)](https://github.com/Robert-K/h1/releases/latest)
+[![Download the latest release](https://img.shields.io/github/v/release/joecrop/h1?label=download&style=for-the-badge&color=c8ff4a)](https://github.com/joecrop/h1/releases/latest)
 
 [Install](#install) below takes about two minutes from a terminal.
 
@@ -115,22 +115,13 @@ same C code that goes on the device, and can play other FM-1 firmwares too.
 - h1 is community firmware with no warranty. You install it at your own risk. It has nothing to
   do with M-VAVE.
 
-### Install this fork
+### Install
 
-It works from the stock firmware (V15 or newer), from upstream h1 and from other custom firmwares.
-If the FM-1 runs something older than V15, update it to V15 with M-VAVE's updater first. You need
-Python 3. Build the firmware first ([For developers](#for-developers)), then connect the FM-1 and run:
+It works from the stock firmware (V15 or newer), from upstream h1 or Robert-K's fork, and from other custom
+firmwares. If the FM-1 runs something older than V15, update it to V15 with M-VAVE's updater first. You need
+Python 3.
 
-```
-pip3 install mido python-rtmidi
-python3 base/tools/fm1_install.py app/build/h1.fwsc
-```
-
-### Or install Robert-K's release
-
-No building, but without this fork's own changes.
-
-1. From the [latest release](https://github.com/Robert-K/h1/releases/latest), download
+1. From the [latest release](https://github.com/joecrop/h1/releases/latest), download
    `h1-X.Y.Z.fwsc`, `fm1_install.py` and `fm1ports.py` into one folder.
 2. Connect the FM-1 over USB and close any app that uses its MIDI (a DAW, a browser tab with an
    FM-1 editor).
@@ -145,8 +136,8 @@ No building, but without this fork's own changes.
    into h1 and the installer says `done`.
 
 If the FM-1 is still in another firmware's update mode, finish that update with that firmware's
-installer first. `python3 fm1_install.py --info` tells you what the FM-1 runs: this fork and Robert-K's answer
-`FM-1_482…`, upstream h1 `FM-1_481…`.
+installer first. `python3 fm1_install.py --info` tells you what the FM-1 runs: this fork answers
+`FM-1_483…`, Robert-K's `FM-1_482…`, upstream h1 `FM-1_481…`.
 
 Upstream h1 is on [The Firmware Hub](https://thefirmwarehub.com/firmware/h1/), installed in Chrome
 or Edge with no terminal. That one doesn't have either fork's changes.
@@ -183,7 +174,7 @@ That is what the backup is for.
 - A screen reader ([fm1-reader](https://github.com/charlesvestal/fm1-reader)) hears the
   instrument, the algorithm, the page and each control's value as it changes. It can't describe
   the pictures.
-- Package identity `FM-1_481`. A release X.Y.Z answers `FM-1_481XXYYZZ`.
+- Package identity `FM-1_483`. A release X.Y.Z answers `FM-1_483XXYYZZ`.
 
 ## USB audio and MIDI
 
@@ -455,7 +446,7 @@ port/    other builds of the same core: host (pictures, WAVs), rfm1 (the browser
 tests/   the device app in fm1-base's host simulator, LAYERS, the knobs and two cores on the core alone, and the crash hunt
 ```
 
-- `./build.sh` builds `app/build/h1.fwsc`, a development build with identity `FM-1_48200`. It
+- `./build.sh` builds `app/build/h1.fwsc`, a development build with identity `FM-1_48300`. It
   needs JieLi's toolchain and the AC79 SDK (see `base/README.md`). `./build.sh --release X.Y.Z`
   builds the release package.
 - `sh tests/run_tests.sh` builds the device app for the host and runs `tests/basic.txt`, then

@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
+
+Identity `FM-1_483000600`. The first release of the joecrop fork, from github.com/joecrop/h1, on its own
+identity: Robert-K's fork is `FM-1_482` and upstream h1 `FM-1_481`. It installs over either, and over any other
+firmware.
 
 **CHORDS** (hold ARP): each white key plays a whole chord, the same notes every time, over a
 river that breaks on a beach. The keys light for what goes well next.
@@ -28,6 +32,8 @@ knob over everything. As it comes it does nothing.
 loads: h1 starts as new after the update, the loop empty, and a slot stored before it loads as an empty one.
 
 **tools/h1_loop_mid.py** names the instruments right: it counted eight algorithms to each, not nine.
+
+**Writing steps on the SEQ page**: SELECT moves to any step and EDIT leaves one blank, as on the home screen.
 
 **ARP** opens its page as it comes up, now that it has a hold.
 
