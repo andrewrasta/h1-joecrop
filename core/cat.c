@@ -30,6 +30,7 @@ static struct {
     int nf, wide;                /* how many there have been; how many keys are down */
     int mid;                     /* the C in the middle of the keys shown */
     int last, up;                /* the paw that struck last; it has been set up */
+    f32 kb[7];                   /* the keyboard's shape now: SHAPE's numbers, eased */
     uint32_t ser[NVOICE];
     int8_t who[NVOICE];          /* the paw on this voice's key, or -1 */
 } C;
@@ -138,7 +139,19 @@ static SMALL void tube(f32 r0, f32 r1, f32 out)
     g_poly(b + 2 * i, nb - i, 0, LINE, 1.0f);
 }
 
-SMALL static f32 edge(f32 x) { return 190.0f - 0.075f * (x - 120.0f); }          /* where the keys begin */
+/* The keyboard, a little different for each algorithm: how steep it leans, how far its ends hang (or, under 0, its middle),
+ * a white key's length, a black one's and its width, the case behind them, and how round the keys' ends are (1: square). */
+enum { SLOPE, BOW, WHITE, BLACK, WIDE, CASE, ROUND };
+static const int8_t SHAPE[NALGO][7] = {
+    {75, 0, 36, 21, 12, 9, 1},   {42, 0, 34, 20, 12, 16, 1},  {110, 0, 37, 24, 9, 7, 1},      /* STAGE, SUITCASE, DYNO */
+    {75, 9, 36, 21, 12, 9, 3},   {30, -8, 32, 18, 11, 12, 4}, {58, 6, 38, 20, 14, 8, 5},      /* PHASE, WURLY, VELVET */
+    {115, 0, 29, 16, 14, 13, 1}, {50, -13, 36, 20, 12, 9, 3}, {18, 0, 41, 27, 9, 6, 1},       /* GRIT, WAH, GRAND */
+};
+SMALL static f32 edge(f32 x)                     /* where the keys begin */
+{
+    x = (x - 120.0f) * (1.0f / 120.0f);
+    return 190.0f - 0.12f * C.kb[SLOPE] * x + C.kb[BOW] * (x * x - 0.35f);
+}
 
 /* an arm out over the keys, and its paw */
 static SMALL void arm(int i, int dn, f32 hy)
@@ -220,42 +233,50 @@ static SMALL int slot(int note)                  /* its place in half keys: a wh
 
 static SMALL void piano(f32 jy, uint32_t on)
 {
-    f32 q[8];
-    int k;
-    q[0] = -9.0f; q[1] = edge(-9.0f) - 9.0f + jy;
-    q[2] = 249.0f; q[3] = edge(249.0f) - 9.0f + jy;
-    q[4] = 249.0f; q[5] = 262.0f; q[6] = -9.0f; q[7] = 262.0f;
-    g_mode(G_PAINT);
-    g_fill(q, 4, 0.0f);
-    g_mode(G_MAX);
-    g_line(q[0], q[1], q[2], q[3], LINE, 1.0f);
-    g_line(q[0], q[1] + 9.0f, q[2], q[3] + 9.0f, 1.9f, 1.0f);
-    g_line(q[0], q[1] + 54.0f, q[2], q[3] + 54.0f, LINE, 1.0f);
-    for (k = 0; k < 14; k++) {
-        f32 x0 = (f32)k * KW, x1 = x0 + KW, y0 = edge(x0) + jy, y1 = edge(x1) + jy;
-        int dn = (int)(on >> (2 * k + 1) & 1u), by = k && (on >> (2 * k - 1) & 1u);
-        f32 h = dn ? 41.0f : 36.0f;
-        if (dn) {
-            q[0] = x0; q[1] = y0; q[2] = x1; q[3] = y1; q[4] = x1; q[5] = y1 + h; q[6] = x0; q[7] = y0 + h;
-            g_fill(q, 4, 0.42f);
+    const f32 *b = C.kb;
+    f32 q[12], h, x0, y0, x1, y1, w;
+    int k, l;
+    for (l = 0; l < 3; l++) {                    /* its case, the line the keys come out of, and the rail before them */
+        for (np = 0; np < 16; np++) {
+            pt[2 * np] = (f32)(np * 17 - 8);
+            pt[2 * np + 1] = edge(pt[2 * np]) + jy + (l == 0 ? -b[CASE] : l == 1 ? 0.0f : b[WHITE] + 18.0f);
         }
-        g_line(x0, y0 + h, x1, y1 + h, 1.9f, 1.0f);
+        if (!l) {
+            pt[32] = 249.0f; pt[33] = pt[35] = 262.0f; pt[34] = -9.0f;
+            np = 18;
+            inked(0.0f);
+        }
+        g_poly(pt, 16, 0, l == 1 ? 1.9f : LINE, 1.0f);
+    }
+    for (k = 0; k < 14; k++) {
+        int dn = (int)(on >> (2 * k + 1) & 1u), by = k && (on >> (2 * k - 1) & 1u);
+        x0 = (f32)k * KW; x1 = x0 + KW; y0 = edge(x0) + jy; y1 = edge(x1) + jy;
+        w = b[ROUND];
+        h = b[WHITE] + (dn ? 5.0f : 0.0f);
+        q[0] = q[2] = x0; q[1] = y0; q[3] = y0 + h - 0.5f * w;
+        q[4] = x0 + w; q[5] = y0 + h; q[6] = x1 - w; q[7] = y1 + h;
+        q[8] = q[10] = x1; q[9] = y1 + h - 0.5f * w; q[11] = y1;
+        if (dn)
+            g_fill(q, 6, 0.42f);
+        g_poly(q + 2, 4, 0, 1.9f, 1.0f);
         if (k)
-            g_line(x0, y0, x0, y0 + (dn || by ? 41.0f : 36.0f), 1.9f, 1.0f);
+            g_line(x0, y0, x0, y0 + b[WHITE] - 0.5f * w + (dn || by ? 5.0f : 0.0f), 1.9f, 1.0f);
     }
     for (k = 1; k < 14; k++) {
-        f32 x = (f32)k * KW, y = edge(x) + jy;
         if (k % 7 == 3 || k % 7 == 0)
             continue;
+        w = b[WIDE]; h = b[BLACK];
+        x0 = (f32)k * KW; y0 = edge(x0) + jy; x0 -= 0.5f * w;
         if (on >> 2 * k & 1u) {
+            x0 += 1.0f; w -= 2.0f; h += 2.0f;
             g_mode(G_PAINT);
-            g_rect(x - 5.0f, y, 10.0f, 23.0f, 0.42f);
+            g_rect(x0, y0, w, h, 0.42f);
             g_mode(G_MAX);
-            g_line(x - 5.0f, y, x - 5.0f, y + 23.0f, 1.9f, 1.0f);
-            g_line(x + 5.0f, y, x + 5.0f, y + 23.0f, 1.9f, 1.0f);
-            g_line(x - 5.0f, y + 23.0f, x + 5.0f, y + 23.0f, 1.9f, 1.0f);
+            q[0] = q[2] = x0; q[1] = q[7] = y0;
+            q[3] = q[5] = y0 + h; q[4] = q[6] = x0 + w;
+            g_poly(q, 4, 0, 1.9f, 1.0f);
         } else
-            g_rect(x - 6.0f, y, 12.0f, 21.0f, 1.0f);
+            g_rect(x0, y0, w, h, 1.0f);
     }
 }
 
@@ -355,6 +376,9 @@ SMALL void cat_draw(const Vis *vis)
     int i, dn[2], up[2], idle;
     uint32_t on;
     Put p;
+    w = C.up ? 1.0f - exp2fx(-9.0f * dt) : 1.0f;
+    for (i = 0; i < 7; i++)
+        C.kb[i] += ((f32)SHAPE[(uint32_t)vis->algo % NALGO][i] - C.kb[i]) * w;
     if (!C.up) {
         C.up = 1;
         C.mid = 60;
