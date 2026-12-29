@@ -146,6 +146,7 @@ static void cozy_post(const Blk *b, f32 *l, f32 *r, int n)
     sounding = 0;
     svf_set(&rf, 1300.0f, 0.9f, b->isr);
     hum_ph = fractf(hum_ph + 100.0f * (f32)n * b->isr);
+    post_k = k;
     for (i = 0; i < n; i++) {
         f32 nz = noise_s(&dust_rng), x, lo, bp;
         act += (want - act) * 0.00005f;

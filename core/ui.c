@@ -367,16 +367,19 @@ SMALL static APART void set_seq_mode(int m)
 }
 
 /* ---- the layer view (0.3.1, #55 #63): PLAY held with LAYERS on ---------------------------------
- * The sixteen white keys are the sixteen layers. A tap mutes or unmutes one; held a moment, it is the
- * only one heard (solo), and again, all are. Held with SELECT or KNOB 1 turned, its volume, with KNOB 2 its place left
+ * The sixteen white keys are the sixteen layers. A tap mutes or unmutes one; tapped twice, it is the
+ * only one heard (solo), and again, all are. Held, it is the one the knobs are on, and nothing else happens however long:
+ * with SELECT or KNOB 1 turned, its volume, with KNOB 2 its place left
  * to right; with no key held the knobs are those of what is played live. Held with REC, it is cleared. While the sequencer runs, PLAY stops it only on a quick tap with nothing else touched.
  * Held long with nothing touched, the view stays when PLAY is let go (pinned), so the device can be held
  * in both hands: a tap of PLAY still stops and starts, a long hold again closes it, any other button too. */
 static const uint8_t WHITE_KEY[NLAYER] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
-#define LV_SOLO_MS 800u
+#define LV_TAP_MS 400u                           /* held longer than this it was no tap */
+#define LV_TWICE_MS 350u                         /* a second tap this soon after the first */
 #define LV_PIN_MS 600u
 static int lv_play, lv_pin, lv_used, lv_defer, lv_key = -1, lv_key_fired;
-static uint32_t lv_key_ms;
+static uint32_t lv_key_ms, lv_tap_ms;
+static int lv_tap = -1, lv_twice;                /* the layer last tapped, and this is its second tap */
 
 static int mix_lay(void)                         /* the channel the knobs are on: a layer, or -1 what is played live (the
                                                   * take being made is that too) */
@@ -445,8 +448,18 @@ SMALL static APART void lv_key_up(int k)
         lv_toast(k, " EMPTY");
         return;
     }
-    l->rsv[1] ^= LAY_MUTE;
-    lv_toast(k, l->rsv[1] & LAY_MUTE ? " MUTED" : " ON");
+    l->rsv[1] ^= LAY_MUTE;                       /* (at once: a second tap takes it back) */
+    if (lv_twice) {
+        int i, on = !(l->rsv[1] & LAY_SOLO);
+        for (i = 0; i < NLAYER; i++)             /* one at a time */
+            st.layer[i].rsv[1] &= ~LAY_SOLO;
+        if (on)
+            l->rsv[1] = (uint8_t)((l->rsv[1] | LAY_SOLO) & ~LAY_MUTE);
+        lv_toast(k, on ? " SOLO" : " SOLO OFF");
+    } else
+        lv_toast(k, l->rsv[1] & LAY_MUTE ? " MUTED" : " ON");
+    lv_tap = lv_twice ? -1 : k;
+    lv_tap_ms = now;
     mark_dirty();
 }
 
@@ -717,37 +730,14 @@ SMALL static APART int layview_key(int key, int down)
             lv_key = k;
             lv_key_ms = now;
             lv_key_fired = 0;
+            lv_twice = k == lv_tap && now - lv_tap_ms < LV_TWICE_MS;
         }
     } else if (k < NLAYER && k == lv_key) {
-        if (!lv_key_fired)
+        if (!lv_key_fired && now - lv_key_ms <= LV_TAP_MS)
             lv_key_up(k);
         lv_key = -1;
     }
     return 1;
-}
-
-SMALL static APART void layview_hold(void)
-{
-    Layer *l;
-    if (lv_key < 0 || lv_key_fired || now - lv_key_ms <= LV_SOLO_MS)
-        return;
-    lv_key_fired = 1;
-    l = &st.layer[lv_key];
-    if (!l->part) {
-        lv_toast(lv_key, " EMPTY");
-        return;
-    }
-    if (l->rsv[1] & LAY_SOLO) {
-        l->rsv[1] &= ~LAY_SOLO;
-        lv_toast(lv_key, " SOLO OFF");
-    } else {
-        int i;
-        for (i = 0; i < NLAYER; i++)             /* one at a time: the one held is the one heard */
-            st.layer[i].rsv[1] &= ~LAY_SOLO;
-        l->rsv[1] = (uint8_t)((l->rsv[1] | LAY_SOLO) & ~LAY_MUTE);
-        lv_toast(lv_key, " SOLO");
-    }
-    mark_dirty();
 }
 
 SMALL static void layview_pin(void)
@@ -779,31 +769,36 @@ SMALL static APART const char *mix_knob(int i, int *v, int *max, const char **t)
     *t = "";
     *v = 0;
     *max = 0;
-    if (i > 1 || (k >= 0 && !st.layer[k].part))
+    if (k >= 0 && !st.layer[k].part)
         return "";
     *t = 0;
-    *max = i ? 2 * PAN_MAX : 100;
-    if (!i)
+    *max = i == 1 ? 2 * PAN_MAX : 100;
+    if (i > 1)                                   /* (LIVE's are the FX page's SPACE and ECHO) */
+        *v = lay_fx(k + 1, k >= 0 ? (int)PART_INST(st.layer[k].part) : st.inst, i == 2);
+    else if (!i)
         *v = k >= 0 ? 100 - imin(st.layer[k].rsv[0], 100) : INST_VOL(st.inst);
     else {
         *v = (k >= 0 ? LAY_PAN(&st.layer[k]) : LIVE_PAN) + PAN_MAX;
         mix_text(*v - PAN_MAX, b);
         *t = b;
     }
-    return i ? "PAN" : "VOLUME";
+    return i == 0 ? "VOLUME" : i == 1 ? "PAN" : i == 2 ? "REVERB" : "ECHO";
 }
 SMALL static APART void mix_turn(int i, int v)
 {
     int k = mix_lay();
     lv_used = lv_key_fired = 1;
-    if (i > 1)
-        return;
     if (k >= 0 && !st.layer[k].part) {
         lv_toast(k, " EMPTY");
         return;
     }
-    v = iclamp(v, 0, i ? 2 * PAN_MAX : 100);
-    if (!i) {
+    v = iclamp(v, 0, i == 1 ? 2 * PAN_MAX : 100);
+    if (i > 1) {
+        if (k >= 0)
+            lay_send[k][i == 2] = (uint8_t)(v + 1);
+        else
+            st.ip[st.inst].fx[i == 2 ? 2 : 0] = (uint8_t)v;
+    } else if (!i) {
         if (k >= 0)
             st.layer[k].rsv[0] = (uint8_t)(100 - v);
         else
@@ -888,18 +883,19 @@ SMALL static APART void draw_layview(void)
         nm = b;
     } else
         nm = insts[st.inst]->name;
-    g_text(6.0f, 171.0f, k >= 0 ? "LAYER" : "LIVE", 8.0f, 1.2f, 0.6f, 0);
-    g_text(6.0f, 183.0f, nm, 12.0f, 1.7f, 1.0f, 0);
-    for (i = 0; i < 2; i++) {
+    t = k >= 0 ? "LAYER " : "LIVE ";
+    g_text(6.0f, 171.0f, t, 9.0f, 1.3f, 0.6f, 0);
+    g_text(10.0f + g_text_w(t, 9.0f), 171.0f, nm, 9.0f, 1.5f, 1.0f, 0);
+    for (i = 0; i < 4; i++) {
         const char *kn = mix_knob(i, &v, &max, &t);
-        f32 x = i ? 208.0f : 144.0f;
+        f32 x = 30.0f + 60.0f * (f32)i;
         char n[8];
         if (!kn[0])
             continue;
         if (!t)
             put_i(n, v);
-        g_text(x, 171.0f, kn, 8.0f, 1.2f, 0.6f, 1);
-        g_text(x, 183.0f, t ? t : n, 12.0f, 1.7f, 1.0f, 1);
+        g_text(x, 188.0f, kn, 8.0f, 1.2f, 0.6f, 1);
+        g_text(x, 200.0f, t ? t : n, 12.0f, 1.7f, 1.0f, 1);
     }
     if (lv_pin)
         for (i = 0; i < 4; i++) {
@@ -1299,7 +1295,6 @@ SMALL static APART void lfo_sync_flip(void)
 
 SMALL static APART void holds(void)
 {
-    layview_hold();
     if (btn_held >> H1_BTN_PLAY & 1u)
         layview_pin();
     if (slot_hand() && !btn_fired[slot_btn()] && now - btn_ms[slot_btn()] > SLOT_HOLD_MS)

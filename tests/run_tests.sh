@@ -147,3 +147,7 @@ ASAN_OPTIONS=detect_leaks=0 build/h1mixer
 "${CC:-cc}" -std=c99 -O2 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
     core/*.c tests/masterfx.c -o build/h1masterfx -lm
 ASAN_OPTIONS=detect_leaks=0 build/h1masterfx
+# each layer's own reverb and echo: two layers on one instrument, sent apart; kept as it was played, saved, and a loop from before them
+"${CC:-cc}" -std=c99 -O2 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
+    core/*.c tests/sends.c -o build/h1sends -lm
+ASAN_OPTIONS=detect_leaks=0 build/h1sends

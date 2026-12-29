@@ -143,6 +143,7 @@ static void koi_post(const Blk *b, f32 *l, f32 *r, int n)
 {
     f32 cut = 16000.0f * exp2fx(-K.sink * 4.6f), k = onepole_k(1.0f / (H1_TAU * cut), b->sr);
     int i;
+    post_k = k;
     for (i = 0; i < n; i++) {                    /* SINK: heard through the water */
         sink_l[0] += (l[i] - sink_l[0]) * k; sink_l[1] += (sink_l[0] - sink_l[1]) * k;
         sink_r[0] += (r[i] - sink_r[0]) * k; sink_r[1] += (sink_r[0] - sink_r[1]) * k;

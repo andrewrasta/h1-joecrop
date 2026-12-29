@@ -81,7 +81,10 @@ int main(int c, char **v)
     CHECK(st.layer[1].rsv[0] == 2 && LAY_PAN(&st.layer[1]) == 20 && !(st.layer[1].rsv[1] & 3), "pinned, a layer's key and the knobs: its own");
     h1_key(W[1], 0); go(3); CHECK(!(st.layer[1].rsv[1] & LAY_MUTE), "a key held for its knobs does not mute");
     h1_key(W[2], 1); go(2); h1_key(W[2], 0); go(20); CHECK((st.layer[2].rsv[1] & LAY_MUTE) != 0, "a tap still does"); shot(dir, "live");
-    h1_key(W[1], 1); go(60); h1_key(W[1], 0); go(2); CHECK((st.layer[1].rsv[1] & LAY_SOLO) && LAY_PAN(&st.layer[1]) == 20, "a hold solos, its place kept");
+    h1_key(W[1], 1); go(120); h1_control_set(H1_ENC_K3, 33); h1_key(W[1], 0); go(2); CHECK(!(st.layer[1].rsv[1] & 3) && lay_send[1][1] == 34, "held as long as it takes to reach a knob: no solo, no mute");
+    go(30); for (i = 0; i < 2; i++) { h1_key(W[1], 1); go(4); h1_key(W[1], 0); go(4); } CHECK((st.layer[1].rsv[1] & 3) == LAY_SOLO && LAY_PAN(&st.layer[1]) == 20, "two taps solo, its place kept");
+    go(30); k = st.layer[2].rsv[1] & 3; h1_key(W[0], 1); go(4); h1_key(W[0], 0); go(4); h1_key(W[2], 1); go(4); h1_key(W[2], 0); go(4);
+    CHECK((st.layer[0].rsv[1] & 3) == LAY_MUTE && (st.layer[2].rsv[1] & 3) == (k ^ LAY_MUTE), "one tap on each of two: no solo"); st.layer[0].rsv[1] ^= LAY_MUTE; st.layer[2].rsv[1] ^= LAY_MUTE;
     h1_key(W[9], 1); go(3); h1_encoder(H1_ENC_K1, -4); go(3); h1_key(W[9], 0); go(2); CHECK(!st.layer[9].part && !st.layer[9].rsv[0], "a channel with nothing on it: nothing");
     for (i = 5; i < 16; i++) { st.layer[i] = st.layer[i % 5]; st.layer[i].rsv[0] = (uint8_t)(i * 6); st.layer[i].rsv[1] = LAY_PAN_BITS((i % 7 - 3) * 10); } go(30); shot(dir, "sixteen");
     h1_button(H1_BTN_HOME, 1); go(1); h1_button(H1_BTN_HOME, 0); go(2);

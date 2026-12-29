@@ -189,7 +189,9 @@ stored part directly, past the arpeggiator (the loop records what the arpeggiato
 keys held). The engine then renders the voices part by part into a mix per instrument, runs each
 instrument's `post` on its mix and its own TONE (`fx_tone`), and sums them. Each instrument also
 sends its mix to the one echo and the one reverb at its own ECHO and SPACE (`inst_out`, eased across the
-block), so a layer keeps its instrument's FX whatever is in hand. The echo's feedback and the reverb's room
+block), and a closed layer at its own (`lay_send`, saved with
+the song): where an instrument's parts send different amounts, its mix is sent at the least of them, after its post, and
+what each sends over that is taken from the part itself (`sends_set`, `part_out`). The echo's feedback and the reverb's room
 (and how much of the echo goes into the reverb) are those of the largest ECHO and SPACE among the
 instrument in hand and those heard in the last two seconds or on a playing layer (`FX_HOLD`), so the echo
 between a drum layer's hits keeps its repeats. TIME is everyone's: `st.seq[7]`, TIME + 1, saved with the

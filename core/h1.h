@@ -131,7 +131,7 @@ void h1_loop_saved(void);
 #else
 #define H1_BEAT_N 0u
 #endif
-#define H1_SONG_MAX (2384u + H1_BEAT_N)
+#define H1_SONG_MAX (2416u + H1_BEAT_N)
 const void *h1_song(uint32_t *size);
 /* Slots: H1_NSLOT places the port keeps the whole device in: the loop, its song and the state. used: bit i, slot i
  * holds one. get: slot i's record, the three blobs put gave one after the other, or 0; load 1 when it is to be

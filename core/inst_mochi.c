@@ -412,6 +412,7 @@ static void mochi_post(const Blk *b, f32 *l, f32 *r, int n)
     f32 ksh = onepole_k(1.0f / (H1_TAU * 1800.0f), b->sr), dr, mk, bias, m, lfo, lf2, d[2], a[2], e = 0.0f;
     Svf wf;
     int i, j, move = K->move;
+    post_k = klp;
     halo(b, l, r, n);
     E.mv += (minf(K->depth * E.move + (K->depth == 0.0f ? E.move * maxf(E.move - 1.0f, 0.0f) * 0.4f : 0.0f), 1.0f) - E.mv) * 0.02f;
     E.dr += (K->drive * 0.6f + E.drive * E.drive * (6.0f + K->drive * 2.0f) - E.dr) * 0.02f;

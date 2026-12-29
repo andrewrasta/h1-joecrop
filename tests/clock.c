@@ -257,8 +257,9 @@ int main(void)
     /* ---- sends: BONK's layer keeps its ECHO under KOI ---- */
     {
         double wet, dry;
-        st.ip[BONK].fx[0] = 80;
-        st.ip[BONK].fx[2] = 0;
+        for (i = 0; i < NLAYER; i++)             /* (a layer's sends are its own once it is recorded) */
+            if (st.layer[i].part && PART_INST(st.layer[i].part) == BONK)
+                lay_send[i][0] = 81, lay_send[i][1] = 1;
         st.ip[KOI].fx[0] = 0;
         st.ip[KOI].fx[2] = 0;
         inst(KOI);
@@ -267,13 +268,15 @@ int main(void)
         energy = 0.0;
         go(8229);                                /* (two passes of the loop: 768 ticks at 112 BPM) */
         wet = energy;
-        st.ip[BONK].fx[0] = 0;
+        for (i = 0; i < NLAYER; i++)
+            if (st.layer[i].part && PART_INST(st.layer[i].part) == BONK)
+                lay_send[i][0] = 1;
         go(3000);
         energy = 0.0;
         go(8229);
         dry = energy;
-        CHECK(wet > dry * 1.5, "a layer's echo is its own instrument's ECHO, not the one in hand's");
-        if (!(wet > dry * 1.5)) printf("  with BONK's ECHO %.3g, without %.3g\n", wet, dry);
+        CHECK(wet > dry * 1.5, "a layer's echo is its own, not the one in hand's");
+        if (!(wet > dry * 1.5)) printf("  with the layer's ECHO %.3g, without %.3g\n", wet, dry);
         tap(H1_BTN_PLAY);
     }
 

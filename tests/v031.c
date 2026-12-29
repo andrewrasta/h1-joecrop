@@ -2,7 +2,7 @@
  *
  *   ARP          a key held while the ARP is switched on still lets its note go (#56); HOLD ARP latches only
  *                while the ARP runs
- *   layer view   PLAY held with LAYERS: a white key mutes its layer, held it solos it, with SELECT its
+ *   layer view   PLAY held with LAYERS: a white key mutes its layer, twice it solos it, held with SELECT its
  *                volume, with REC it is cleared (#55 #63); a quick tap of PLAY still stops
  *                held long and let go, the view stays until PLAY is held again or another button pressed
  *   layers       a layer's note starts on the layer's own knobs (TILT's BOUNCE, #52)
@@ -257,14 +257,18 @@ int main(void)
     h1_button(H1_BTN_PLAY, 1);
     go(100);
     h1_key(WHITE[0], 1); go(100); h1_key(WHITE[0], 0); go(40);
-    h1_key(WHITE[1], 1); go(1000); h1_key(WHITE[1], 0); go(40);   /* layer 2 held: solo */
+    go(400);
+    for (i = 0; i < 2; i++) { h1_key(WHITE[1], 1); go(80); h1_key(WHITE[1], 0); go(80); }   /* layer 2 twice: solo */
     h1_button(H1_BTN_PLAY, 0);
     go(100);
-    CHECK(!(st.layer[0].rsv[1] & LAY_MUTE) && (st.layer[1].rsv[1] & LAY_SOLO), "a tap unmutes, a hold solos");
+    CHECK(!(st.layer[0].rsv[1] & LAY_MUTE) && (st.layer[1].rsv[1] & LAY_SOLO), "a tap unmutes, two solo");
     CHECK(heard(5000) == 2u, "solo: only that one heard");
     h1_button(H1_BTN_PLAY, 1);
     go(100);
-    h1_key(WHITE[1], 1); go(1000); h1_key(WHITE[1], 0); go(40);
+    for (i = 0; i < 2; i++) { h1_key(WHITE[1], 1); go(80); h1_key(WHITE[1], 0); go(80); }
+    CHECK(!(st.layer[1].rsv[1] & LAY_MUTE), "and leave no mute behind");
+    h1_key(WHITE[1], 1); go(3000); h1_key(WHITE[1], 0); go(40);
+    CHECK(!(st.layer[1].rsv[1] & (LAY_MUTE | LAY_SOLO)), "held, however long: neither");
     h1_key(WHITE[0], 1);
     go(100);
     for (i = 0; i < 10; i++) {
@@ -275,7 +279,7 @@ int main(void)
     go(40);
     h1_button(H1_BTN_PLAY, 0);
     go(100);
-    CHECK(!(st.layer[1].rsv[1] & LAY_SOLO), "held again: solo off");
+    CHECK(!(st.layer[1].rsv[1] & LAY_SOLO), "twice again: solo off");
     CHECK(st.layer[0].rsv[0] == 10 && !(st.layer[0].rsv[1] & LAY_MUTE), "a key held with SELECT: its volume, and no mute");
     CHECK(heard(5000) == 3u, "both heard again");
     {

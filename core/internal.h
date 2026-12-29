@@ -122,6 +122,11 @@ typedef struct SongParts {
     uint16_t mask[NSONG];        /* bit l - 1: layer l is heard in that part */
 } SongParts;
 extern SongParts songp;
+/* each layer's own ECHO and SPACE, 0..100 and 1 up; 0: its instrument's, as they are now (a layer from before it had its
+ * own, until it is turned). Saved with the loop too. */
+extern uint8_t lay_send[NLAYER][2];
+int lay_fx(int lay, int inst, int space);        /* what is sent: by layer lay (from 1), or 0 what is played live */
+extern f32 post_k;                               /* the low-pass an instrument's post ends in, its coefficient (1: none) */
 extern uint16_t lay_len[NLAYER];   /* each layer's take, in ticks; 0 the whole loop's (a record from before them) */
 
 typedef struct H1State {
