@@ -15,6 +15,7 @@
 #include "../core/h1.h"
 
 #define LAVA 7
+#define MOCHI 14
 
 static uint32_t ms;
 static int fails, checks;
@@ -70,8 +71,9 @@ int main(void)
     h1_init(44100);
     CHECK(NALGOS(LAVA) == 9 && !strcmp(insts[LAVA]->algo[8], "HOOVER"), "LAVA has nine algorithms, the ninth HOOVER");
     for (i = 0; i < NINST; i++)
-        if (i != LAVA)
-            CHECK(NALGOS(i) == 8, "every other instrument has eight");
+        if (i != LAVA && i != MOCHI)
+            CHECK(NALGOS(i) == 8, "every other instrument but MOCHI has eight");
+    CHECK(NALGOS(MOCHI) == 9 && !strcmp(insts[MOCHI]->algo[8], "GRAND"), "MOCHI has nine, the ninth GRAND");
     to(LAVA, 7);
     h1_encoder(H1_ENC_ALGO, 1);
     CHECK(h1_algorithm() == 8, "on LAVA ALGORITHM turns on from QUAKE to HOOVER");

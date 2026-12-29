@@ -317,6 +317,22 @@ def c_bytes(b, per=32):
     return "\n".join(lines)
 
 
+# MOCHI is made by tools/mock/mochi, not here: only its credits
+MOCHI = """
+## MOCHI
+
+MOCHI holds no recording but a hammer. Its GRAND is a table of overtones, and the first 60 ms of the hammer, measured from
+18 notes of VCSL's *Grand Piano, Steinway B* (CC0 1.0, Versilian Studios LLC) by `tools/mock/mochi`.
+
+Its electric pianos are formulas whose numbers were fitted to recordings of two real ones:
+
+| Recordings | By | Licence |
+|---|---|---|
+| [jRhodes3d](https://github.com/sfzinstruments/jlearman.jRhodes3d), a 1977 Rhodes Mark I | Jeffrey Learman | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Wurlitzer EP200 | [Greg Sullivan](http://www.sullivang.net/) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+"""
+
+
 def main():
     preview = "--preview" in sys.argv
     zones, banks, blob = [], [], []
@@ -399,6 +415,7 @@ def main():
                 f.write(f"| {z['key']:.1f} | [{fn}]({urllib.parse.quote(z['url'], safe=':/')}) | {sources.LIBRARIES[z['lib']]['name']} |\n")
         import drums
         f.write(drums.doc())
+        f.write(MOCHI)
     print(f"{len(zones)} zones, {len(blob)} bytes")
 
 

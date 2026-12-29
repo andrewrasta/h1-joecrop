@@ -129,7 +129,7 @@ static uint32_t loop_heard(int inst, const int *ka, const int *kb)
 int main(void)
 {
     static uint8_t blob[sizeof(H1State)];
-    static const int K1[4] = {20, 70, 30, 60}, K2[4] = {90, 10, 80, 5}, K3[4] = {55, 45, 65, 35};
+    static const int K1[4] = {20, 70, 30, 60}, K2[4] = {90, 10, 80, 5}, K3[4] = {55, 45, 65, 35}, K4[4] = {55, 45, 80, 5};
     uint32_t size = 0, h1, h2, h3;
     H1State *s = (H1State *)(void *)blob;
     int i, a, longest = 0;
@@ -268,12 +268,13 @@ int main(void)
 
     /* ---- a recorded part keeps its own algorithm's knobs ---- */
     /* What the instrument keeps for all its voices goes with the algorithm in hand, as its effects do:
-     * the post stage of COZY, KOI, PIP and BARD. There a loop hears both. */
+     * the post stage of COZY, KOI, PIP and BARD. There a loop hears both. MOCHI's is its amplifier and its box,
+     * MOTION and DRIVE: with those two the same, a loop does not hear BARK and BELL turned. */
     for (i = 0; i < NINST; i++) {
         const char *nm = insts[i]->name;
         int shared = !strcmp(nm, "COZY") || !strcmp(nm, "KOI") || !strcmp(nm, "PIP") || !strcmp(nm, "BARD");
         h1 = loop_heard(i, K1, K2);
-        h2 = loop_heard(i, K1, K3);
+        h2 = loop_heard(i, K1, strcmp(nm, "MOCHI") ? K3 : K4);
         h3 = loop_heard(i, K3, K2);
         if ((h1 != h2 && !shared) || h1 == h3)
             printf("  %s: %08x %08x %08x\n", nm, (unsigned)h1, (unsigned)h2, (unsigned)h3);

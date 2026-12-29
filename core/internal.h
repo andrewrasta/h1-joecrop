@@ -8,8 +8,9 @@
 #define NVOICE 8
 #define NSTEP 64                 /* the step sequencer's pattern, at most */
 #define NSNOTE 8                 /* notes a step holds, at most */
-#define NINST 14
-#define NALGO 9                  /* algorithms an instrument may have: eight each, and LAVA a ninth (HOOVER) */
+#define NINST 15
+#define PIANO(i) ((i) == 14)         /* MOCHI: its SUSTAIN is a pedal (piano_env) */
+#define NALGO 9                  /* algorithms an instrument may have: eight each, and LAVA (HOOVER) and MOCHI (GRAND) a ninth */
 #define NLAYER 16                /* recorded layers, each with its own settings */
 #define NLEV 2048                /* the loop's events, a note-on and a note-off a note, across every layer */
 #define CTRL 32                  /* frames per control block: envelopes, LFO, coefficients */
@@ -181,6 +182,7 @@ typedef struct Blk {
     f32 bpm;
     f32 step;                    /* seconds the instrument's own clocks move on in this call: a control block's, or
                                   * 0 when its block() is called again in the same block for another part */
+    f32 pedal;                   /* ENV SUSTAIN, 0..1, for an instrument that has a pedal (PIANO) */
 } Blk;
 
 /* ---- what an instrument's picture gets every frame ------------------------------------ */
@@ -228,7 +230,7 @@ typedef struct InstDef {
 } InstDef;
 
 extern const InstDef inst_pip, inst_bonk, inst_urchin, inst_twang, inst_lava, inst_knot, inst_ink, inst_tide,
-                     inst_bard, inst_turbo, inst_cozy, inst_koi, inst_tilt, inst_plunk;
+                     inst_bard, inst_turbo, inst_cozy, inst_koi, inst_tilt, inst_plunk, inst_mochi;
 extern const InstDef *const insts[NINST];
 /* how many algorithms an instrument has: eight, or nine where it names a ninth */
 #define NALGOS(i) (insts[i]->algo[NALGO - 1] ? NALGO : NALGO - 1)

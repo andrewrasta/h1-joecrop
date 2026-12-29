@@ -35,6 +35,12 @@ void g_ellipse(f32 cx, f32 cy, f32 rx, f32 ry, f32 w, f32 a);   /* w <= 0: fille
 void g_rect(f32 x, f32 y, f32 w, f32 h, f32 a);            /* filled, x,y = top-left edge */
 void g_poly(const f32 *xy, int n, int closed, f32 w, f32 a);
 void g_fill(const f32 *xy, int n, f32 a);                  /* a filled convex polygon, either winding */
+/* Any closed outlines at all, filled in one go: hollow ones, a hole wound the other way round from what it is in.
+ * The points go into g_area_pts() (AREA_N of them, x and y in 1/16 pixel), then g_area with where each outline
+ * ends. The two share their memory with g_bed_*: not while a bed is being laid. */
+#define AREA_N 940
+int16_t *g_area_pts(void);
+void g_area(const uint16_t *end, int loops, f32 a);
 void g_vspan(int x, f32 y0, f32 y1, f32 a);                /* one column of pixels from y0 to y1 (edges), soft ends */
 void g_fillv(const f32 *xy, int n, f32 ya, f32 a, f32 yb, f32 b);   /* g_fill, the ink running from a at row ya to b at row yb */
 /* Soft things, dithered. In PAINT mode they darken what is under them instead (a = how much). */

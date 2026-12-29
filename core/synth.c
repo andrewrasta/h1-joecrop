@@ -13,12 +13,14 @@ void fx_tone(f32 z[2][2], int t, f32 *l, f32 *r);
 f32 sin_tab[SIN_N + 1];
 H1State st;
 Voice voices[NVOICE];
-int16_t ks_line[NVOICE][2][KS_LEN] H1_POOL;
+int16_t ks_line[NVOICE][2][KS_LEN] __attribute__((aligned(4))) H1_POOL;   /* (MOCHI's GRAND keeps a voice's floats in its lines) */
 uint32_t eng_rng = 0x2F6E2B1u;
 
 const InstDef *const insts[NINST] = {&inst_cozy, &inst_koi, &inst_tide, &inst_pip, &inst_bonk,
                                      &inst_urchin, &inst_twang, &inst_lava, &inst_knot, &inst_ink,
-                                     &inst_bard, &inst_turbo, &inst_tilt, &inst_plunk};
+                                     &inst_bard, &inst_turbo, &inst_tilt, &inst_plunk,
+                                     &inst_mochi,
+};
 
 /* Each algorithm against the rest, so that turning the encoder through the instruments is not a ride on
  * the volume: measured on the same phrase played on every one of them (the order is insts[]'s). */
@@ -37,6 +39,7 @@ static const f32 algo_gain[NINST][NALGO] = {           /* (0: an algorithm the i
     /* TURBO  */ {1.189f, 1.000f, 1.000f, 1.189f, 1.585f, 1.000f, 1.259f, 1.000f, 0.000f},
     /* TILT   */ {0.750f, 0.668f, 0.750f, 0.750f, 1.059f, 1.000f, 1.189f, 0.447f, 0.000f},
     /* PLUNK  */ {1.000f, 1.189f, 1.000f, 1.122f, 1.000f, 0.891f, 1.334f, 1.122f, 0.000f},
+    /* MOCHI  */ {1.000f, 1.122f, 1.189f, 0.944f, 1.189f, 1.000f, 1.000f, 1.122f, 1.365f},
 };
 
 static f32 SR = 44100.0f, ISR = 1.0f / 44100.0f;
@@ -272,8 +275,8 @@ static void voice_on_part(int note, int part, int seq, int lay, int vel)
     int i, j, g, inst = PART_INST(part);
     if (note < 0 || note > 127)
         return;
-    for (i = 0; i < NVOICE && !v; i++)
-        if (voices[i].stage && voices[i].gate && voices[i].note == note && voices[i].part == part)
+    for (i = 0; i < NVOICE && !v; i++)           /* (a piano's key strikes the string that still rings) */
+        if (voices[i].stage && (voices[i].gate || (PIANO(inst) && voices[i].lay == lay)) && voices[i].note == note && voices[i].part == part)
             v = &voices[i];
     for (i = j = g = 0; i < NVOICE; i++) {
         j += voices[i].stage != 0;
@@ -1887,9 +1890,11 @@ static void late_tick(f32 dt)
             i++;
 }
 
+static uint32_t hush_at;                        /* the block of the last panic: nothing rings on after one */
 static void panic(int from_midi)
 {
     int i;
+    hush_at = blkno;
     nlate = 0;
     if (eng_midi_fn && !from_midi)               /* (all notes off, out too; not back to where a CC 123 came from:
                                                   * a computer that passes MIDI through would send it back, and
@@ -2493,6 +2498,19 @@ static void mod_run(Mod *m, const uint8_t *lfo_p, const uint8_t *env_p, Lfo *lf,
     m->kr = onepole_k(0.015f * exp2fx((f32)env_p[3] * 0.084f), brate);
 }
 
+/* A piano's ENV page. SUSTAIN is the pedal: how long a note rings once its key is let go, from RELEASE's own time
+ * at 0 to left alone, dying as the string does, at 100. A held note only dies as the string does, and DECAY under its
+ * middle makes that quicker. */
+static APART void piano_env(Mod *m, Blk *b, const uint8_t *env_p)
+{
+    f32 brate = SR / (f32)CTRL, p = (f32)env_p[2] * 0.01f, d = maxf(1.0f - (f32)env_p[1] * 0.02f, 0.0f);
+    f32 lr = -6.0589f + (f32)env_p[3] * 0.084f;                      /* RELEASE's seconds, in octaves */
+    m->sus = 0.0f;
+    m->kd = d * d * 14.0f / brate;
+    m->kr = onepole_k(exp2fx(lerpf(lr, maxf(lr, 3.585f), p)), brate);         /* (3.585: 12 s) */
+    b->pedal = p;
+}
+
 static void inst_touch(int i)
 {
     IRun *r = &ir[i];
@@ -2508,6 +2526,8 @@ static void inst_touch(int i)
     mod_run(&r->m, ip->lfo, ip->env, i == cur_i ? &lfo_live : &r->lf, i == cur_i ? &eng_rng : &lfo_rng, i == cur_i);
     for (k = 0; k < 4; k++)
         r->knob_s[k] += ((f32)kn[k] * 0.01f - r->knob_s[k]) * 0.06f;
+    if (PIANO(i))
+        piano_env(&r->m, &r->b, ip->env);
     r->b.bend = r->m.bend;
     r->b.sr = SR;
     r->b.isr = ISR;
@@ -2557,6 +2577,8 @@ static const Blk *lay_set(int part, int lay)
         }
         l->at = blkno;
         mod_run(&l->m, ly->lfo, ly->env, &l->lf, &lfo_rng, 0);
+        if (PIANO(i))
+            piano_env(&l->m, &l->b, ly->env);
     }
     l->b.algo = PART_ALGO(part);
     for (k = 0; k < 4; k++)
@@ -3004,7 +3026,7 @@ static void block(f32 *L, f32 *R)
                     lr->g = t;
                 lg = lr->g;
             }
-            kr = pending_i >= 0 ? 0.3f : m->kr;
+            kr = pending_i >= 0 || (PIANO(inst) && blkno - hush_at < 64u && blkno > 64u) ? 0.3f : m->kr;
             for (i = 0; i < NVOICE; i++)         /* every other voice of the part to the second core, if it is free */
                 if (voices[i].stage && voice_key(&voices[i]) == parts[p]) {
                     if (c2_run && !fly.on && (nv & 1))

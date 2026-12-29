@@ -10,6 +10,9 @@ core/        the whole firmware: portable C99, single-precision float, no libc, 
   inst_*.c     one file per instrument: its sound and its picture, side by side
   smp.c        plays the recordings BARD and TWANG are built on (smp_data.c, written by tools/samples)
   plunk_data.c  PLUNK's recorded hits (written by tools/samples/drums.py; inst_plunk.c plays them)
+  mochi_data.h  the overtones and hammer of MOCHI's GRAND (written by tools/mock/mochi/pack.py)
+  cat.c        MOCHI's picture, from outlines (cat_data.h, written by tools/mock/cat_pack.py); hamster.c is
+               another for it, built with -DH1_HAMSTER
   str.h        the string those recordings' plucks are fed into
 port/rfm1/   the core as an .rfm1 (WebAssembly behind the fm1core ABI) for the FM-1 browser simulator
 port/host/   a script runner that writes images and WAVs: where art is tuned and tests run
@@ -278,6 +281,9 @@ instrument's number, which a recorded note's part holds, moves. Taking ORBIT and
 so a state of any other version is refused and h1 starts as new; the same goes for a loop (`LOOP_VERSION`)
 and its song (`SONG_MAGIC`), and a slot stored before loads as an empty one. A step note with no part kept belongs
 to whichever instrument is in hand.
+
+A piano has a pedal, not a sustain level (`PIANO`, only MOCHI): there `piano_env` makes ENV's SUSTAIN how long a note
+rings once let go, and `halo` in `inst_mochi.c` lets 28 strings nobody plays sing with it.
 
 ## Chords
 

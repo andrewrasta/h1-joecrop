@@ -714,7 +714,7 @@ void chords_ink(uint8_t rgb[3])
 
 /* ---- names ----------------------------------------------------------------------------------- */
 /* the font has capitals only: the small m and the flat are drawn here */
-static f32 name_run(const Name *nm, f32 x, f32 y, f32 size, f32 w, f32 a, int draw)
+static SMALL f32 name_run(const Name *nm, f32 x, f32 y, f32 size, f32 w, f32 a, int draw)
 {
     char r[3] = {"CDEFGAB"[nm->letter], 0, 0};
     const char *q = nm->qual;
@@ -758,7 +758,7 @@ static f32 name_run(const Name *nm, f32 x, f32 y, f32 size, f32 w, f32 a, int dr
     }
     return x - x0;
 }
-static void name(const Name *nm, f32 x, f32 y, f32 size, f32 w, f32 a, int align)    /* align 1: x its middle, 2: its right end */
+static SMALL void name(const Name *nm, f32 x, f32 y, f32 size, f32 w, f32 a, int align)    /* align 1: x its middle, 2: its right end */
 {
     f32 l = name_run(nm, 0.0f, 0.0f, size, w, a, 0);
     if (align == 2 && l > 44.0f) {               /* (a long one stays off the strands) */
@@ -819,7 +819,7 @@ static f32 tongues(const ChEv *e, f32 y)         /* 1 where a strand of it comes
 }
 
 /* The shore. Its edge is worked out every fourth row and drawn straight between. */
-static void shore(void)
+static SMALL void shore(void)
 {
     int w[4], nw = 0, here = -1, i, y, j;
     f32 feed = 0.0f;
@@ -870,7 +870,7 @@ static void shore(void)
     }
 }
 
-static void sand(void)                           /* over what ran past the water's edge */
+static SMALL void sand(void)                           /* over what ran past the water's edge */
 {
     int y, x, i;
     for (y = 0; y < FB_H; y++) {
@@ -887,7 +887,7 @@ static void sand(void)                           /* over what ran past the water
     G_POLL();
 }
 
-static void surf(void)                           /* foam, bubbles, spray */
+static SMALL void surf(void)                           /* foam, bubbles, spray */
 {
     int y, i, v, w;
     for (y = 0; y < FB_H; y++) {
@@ -920,7 +920,7 @@ static void surf(void)                           /* foam, bubbles, spray */
 /* ---- who is about -------------------------------------------------------------------------------- */
 #define CRAB_STAYS 2.9f
 #define CRAB_LOOKS 1.5f
-static void crab(f32 dt)                         /* as big as the sandpiper is */
+static SMALL void crab(f32 dt)                         /* as big as the sandpiper is */
 {
     f32 a, up, to = 40.0f, y0 = 203.0f, y, d, out, look = 0.5f * sin_turns(T * 0.45f), cx;
     int i, k;
@@ -970,7 +970,7 @@ static void crab(f32 dt)                         /* as big as the sandpiper is *
     }
 }
 
-static void bird(f32 dt)                         /* after the water as it draws back, off when the crab is out */
+static SMALL void bird(f32 dt)                         /* after the water as it draws back, off when the crab is out */
 {
     f32 by = 222.0f + 5.0f * sin_turns(T * 0.06f), to = 99.0f, d, face, peck, s1, hx, hy, bx;
     int y, away = C.crab == 2 && secs(C.crab_t) > 0.7f;
@@ -1017,7 +1017,7 @@ static void bird(f32 dt)                         /* after the water as it draws 
 }
 
 /* ---- the river ------------------------------------------------------------------------------------- */
-static void words(int still)
+static SMALL void words(int still)
 {
     const ChEv *e = C.n ? EVN(C.n - 1) : 0;
     f32 a = e ? secs(e->t) : 0.0f, open, mid;
@@ -1040,7 +1040,7 @@ static void words(int still)
     }
 }
 
-static void strands(void)
+static SMALL void strands(void)
 {
     int e = (int)C.n - 1, v, x, i;
     f32 yp[NV] = {0}, drift = 0.9f * sin_turns(T * 0.3f);
@@ -1106,7 +1106,7 @@ static void strands(void)
     }
 }
 
-static void swells(void)                         /* each change going by: dots, that rise into a swell as it nears the beach */
+static SMALL void swells(void)                         /* each change going by: dots, that rise into a swell as it nears the beach */
 {
     int i, j;
     for (i = (int)C.n - 1; i >= FIRST; i--) {
@@ -1127,7 +1127,7 @@ static void swells(void)                         /* each change going by: dots, 
     }
 }
 
-void chords_draw(f32 dt, f32 dim, int still)
+SMALL void chords_draw(f32 dt, f32 dim, int still)
 {
     int i;
     T = (f32)(now & 0x3FFFFFu) * 0.001f;

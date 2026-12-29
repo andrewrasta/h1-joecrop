@@ -487,11 +487,22 @@ void g_line(f32 x0, f32 y0, f32 x1, f32 y1, f32 w, f32 a) { line_seg(x0, y0, x1,
  * go. However often the path crosses itself, each pixel is cleared once: a 9-wide g_line with no ink
  * went over every pixel of a tangled cord five and six times, and that was most of its frame. */
 #define BED_WORDS ((FB_W + 31) / 32)
+#define AREA_ROWS 8
+#define AREA_W (FB_W + 4)
+union Bed {
+    uint32_t w[FB_H * BED_WORDS];
+    struct {                                     /* g_area's, while no bed is being laid */
+        int16_t pt[2 * AREA_N];
+        int16_t acc[AREA_ROWS][AREA_W];
+    } a;
+};
+typedef char area_fits[sizeof(union Bed) == FB_H * BED_WORDS * 4 ? 1 : -1];
 #ifdef H1_DEVICE
-static uint32_t bed[FB_H * BED_WORDS] __attribute__((section(".pool")));
+static union Bed bed_u __attribute__((section(".pool")));
 #else
-static uint32_t bed[FB_H * BED_WORDS];
+static union Bed bed_u;
 #endif
+#define bed bed_u.w
 static int bed_y0 = FB_H, bed_y1 = -1;           /* the rows that hold anything */
 static int32_t bed_x, bed_y;                     /* where the path is, 16.16 */
 static int bed_px, bed_py;
@@ -588,6 +599,106 @@ void g_bed_clear(void)
     }
     bed_y0 = FB_H;
     bed_y1 = -1;
+}
+
+/* ---- any outline, filled ---------------------------------------------------------------------
+ * Every edge adds, on each row it crosses, how much more of the row is inside from there on: the pixel it crosses
+ * gets its share, the next the rest. The sum along the row is then each pixel's cover, exactly, and nothing has to
+ * be sorted. Eight rows at a time. 4096 is a whole pixel. */
+int16_t *g_area_pts(void) { return bed_u.a.pt; }
+
+static void area_edge(const int16_t *p, const int16_t *q, int top, int rows)
+{
+    f32 x0 = (f32)p[0] * 0.0625f + 0.5f, y0 = (f32)p[1] * 0.0625f + 0.5f - (f32)top;
+    f32 x1 = (f32)q[0] * 0.0625f + 0.5f, y1 = (f32)q[1] * 0.0625f + 0.5f - (f32)top, k, ya, x, dir = 4096.0f;
+    int r;
+    if (y0 > y1) {
+        f32 t = x0; x0 = x1; x1 = t;
+        t = y0; y0 = y1; y1 = t;
+        dir = -4096.0f;
+    }
+    k = (x1 - x0) / (y1 - y0);
+    ya = maxf(y0, 0.0f);
+    y1 = minf(y1, (f32)rows);
+    x = x0 + (ya - y0) * k;
+    for (r = (int)ya; r < rows && ya < y1; r++) {
+        f32 yb = minf(y1, (f32)(r + 1)), xb = x + (yb - ya) * k, lo, hi;
+        int16_t *acc = bed_u.a.acc[r];
+        int d = (int)((yb - ya) * dir), i0, i1;
+        lo = clampf(minf(x, xb), 0.0f, (f32)FB_W);
+        hi = clampf(maxf(x, xb), 0.0f, (f32)FB_W);
+        i0 = (int)lo;
+        i1 = (int)hi;
+        if (i1 == i0) {                          /* all in one pixel */
+            int c = (int)((f32)d * ((lo + hi) * 0.5f - (f32)i0));
+            acc[i0] = (int16_t)(acc[i0] + d - c);
+            acc[i0 + 1] = (int16_t)(acc[i0 + 1] + c);
+        } else {                                 /* across several: how much of the row's height is behind it by the end of each */
+            f32 s = (f32)d / (hi - lo), u = (f32)(i0 + 1) - lo;
+            int i, c, in = 0;                    /* in: the cover of the pixel before */
+            for (i = i0; i <= i1; i++) {
+                if (i == i0)
+                    c = (int)(s * 0.5f * u * u);
+                else if (i < i1)
+                    c = (int)(s * ((f32)i + 0.5f - lo));
+                else                             /* the slope's end, and then all of it */
+                    c = (int)(s * 0.5f * ((f32)i + hi - 2.0f * lo) * (hi - (f32)i) + (f32)d * ((f32)(i + 1) - hi));
+                acc[i] = (int16_t)(acc[i] + c - in);
+                in = c;
+            }
+            acc[i1 + 1] = (int16_t)(acc[i1 + 1] + d - in);
+        }
+        x = xb;
+        ya = yb;
+    }
+}
+
+void g_area(const uint16_t *end, int loops, f32 a)
+{
+    const int16_t *pt = bed_u.a.pt;
+    const int mode = gm;
+    int n = loops ? end[loops - 1] : 0, i, j, l, x, y, x0 = 32767, x1 = -32768, y0 = 32767, y1 = -32768;
+    G_POLL();
+    if (n < 3 || n > AREA_N)
+        return;
+    set_level(a);
+    for (i = 0; i < n; i++) {
+        x0 = imin(x0, pt[2 * i]); x1 = imax(x1, pt[2 * i]);
+        y0 = imin(y0, pt[2 * i + 1]); y1 = imax(y1, pt[2 * i + 1]);
+    }
+    x0 = imax(0, (x0 + 8) >> 4); x1 = imin(FB_W - 1, (x1 + 8) >> 4);
+    y0 = imax(0, (y0 + 8) >> 4); y1 = imin(FB_H - 1, (y1 + 8) >> 4);
+    if (x0 > x1)
+        return;
+    for (y = y0; y <= y1; y += AREA_ROWS) {
+        int rows = imin(AREA_ROWS, y1 + 1 - y), ta = y * 16 - 8, tb = ta + rows * 16;
+        for (l = i = 0; l < loops; l++) {
+            const int16_t *p = &pt[2 * (end[l] - 1)];
+            for (; i < end[l]; i++) {
+                const int16_t *q = &pt[2 * i];
+                if (p[1] != q[1] && (p[1] > ta || q[1] > ta) && (p[1] < tb || q[1] < tb))
+                    area_edge(p, q, y, rows);
+                p = q;
+            }
+        }
+        for (j = 0; j < rows; j++) {
+            int16_t *acc = bed_u.a.acc[j];
+            uint8_t *fb = &g_fb[(y + j) * FB_W];
+            int sum = 0;
+            for (x = x0; x <= x1; x++) {
+                int c;
+                sum += acc[x];
+                acc[x] = 0;
+                c = ((sum < 0 ? -sum : sum) + 8) >> 4;
+                if (c)
+                    ink(&fb[x], c >= 255 ? 256 : c, mode, glevel);
+            }
+            acc[x1 + 1] = acc[x1 + 2] = 0;
+        }
+        G_POLL();
+    }
+    for (i = 0; i < 2 * n; i++)                  /* (a bed starts from nothing) */
+        bed_u.a.pt[i] = 0;
 }
 
 /* whether a stroke from a to b is a line (g_line draws anything shorter as a dot) */

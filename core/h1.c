@@ -221,6 +221,9 @@ SMALL static int state_take(const void *blob, uint32_t size)
                 if (KNOBS(i, a)[j] > 100) KNOBS(i, a)[j] = 100;
         }
         if (st.ip[i].algo >= NALGOS(i)) st.ip[i].algo = 0;
+        if (PIANO(i))                            /* (its first builds saved a paler pink: always this build's) */
+            for (j = 0; j < 3; j++)
+                st.ink[i][j] = insts[i]->ink[j];
         if (st.ip[i].mix[IP_CUT] > 100) st.ip[i].mix[IP_CUT] = 0;           /* (not a volume: full, rather than an instrument gone quiet) */
         for (pg = 1; pg < NPAGE; pg++)
             for (j = 0; j < 4; j++) {
