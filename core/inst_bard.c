@@ -289,7 +289,7 @@ static const f32 STAFF[3][3] = {{92.0f, 228.0f, 26.0f}, {28.0f, 228.0f, 98.0f}, 
 
 static f32 hsh(uint32_t n) { n = (n ^ 61u) ^ (n >> 16); n *= 9u; n ^= n >> 4; n *= 0x27d4eb2du; n ^= n >> 15; return (f32)(n & 0xFFFFu) * (1.0f / 65536.0f); }
 
-static f32 pitch_dy(f32 pitch)
+SMALL static f32 pitch_dy(f32 pitch)
 {
     f32 d = clampf(pitch - 50.0f, -200.0f, 200.0f);
     while (d > 30.0f) d -= 12.0f;
@@ -298,7 +298,7 @@ static f32 pitch_dy(f32 pitch)
 }
 
 /* a leaf: a sharp little almond, from the stem at (x, y) pointing along (dx, dy) */
-static void leaf(f32 x, f32 y, f32 dx, f32 dy, f32 len, f32 a)
+SMALL static void leaf(f32 x, f32 y, f32 dx, f32 dy, f32 len, f32 a)
 {
     f32 xy[8], px = -dy, py = dx, w = len * 0.32f;
     xy[0] = x; xy[1] = y;
@@ -310,7 +310,7 @@ static void leaf(f32 x, f32 y, f32 dx, f32 dy, f32 len, f32 a)
 }
 
 /* one margin's vine, from (x, y0) down to (x, y1). side = which way the first leaf leans. */
-static void vine(f32 x, f32 y0, f32 y1, int first_bud, const Vis *vis, f32 course, f32 bite, f32 shake)
+SMALL static void vine(f32 x, f32 y0, f32 y1, int first_bud, const Vis *vis, f32 course, f32 bite, f32 shake)
 {
     f32 xy[2 * 34], t = vis->t, len = y1 - y0;
     int i, n = 33, twin;
@@ -360,7 +360,7 @@ static struct {
 #define CR_XMIN 46.0f
 #define CR_XMAX 160.0f
 
-static void cr_go(int kind, uint32_t *rng)
+SMALL static void cr_go(int kind, uint32_t *rng)
 {
     cr.state = CR_GO;
     cr.t = 0.0f;
@@ -373,7 +373,7 @@ static void cr_go(int kind, uint32_t *rng)
         cr.dur = kind == 0 ? 2.5f + 5.0f * rng_f(rng) : 1.2f + 2.8f * rng_f(rng);
 }
 
-static void cr_rest(int kind, uint32_t *rng)
+SMALL static void cr_rest(int kind, uint32_t *rng)
 {
     uint32_t r = rng_next(rng) >> 8;
     cr.state = CR_REST;
@@ -382,7 +382,7 @@ static void cr_rest(int kind, uint32_t *rng)
     cr.pose = (uint8_t)(r % 5u < 2u ? 0 : (r % 5u < 4u ? 1 : 2));     /* just sitting; looking about; busy with something */
 }
 
-static void cr_update(int kind, const Vis *vis, int note)
+SMALL static void cr_update(int kind, const Vis *vis, int note)
 {
     f32 dt = vis->dt, want_tilt = 0.0f, want_head = 0.0f, want_amp = 1.0f, want_rear = 0.0f;
     uint32_t *rng = vis->rng;
@@ -474,7 +474,7 @@ static void cr_update(int kind, const Vis *vis, int note)
     cr.rear += (want_rear - cr.rear) * minf(1.0f, dt * 3.5f);
 }
 
-static void creature(int kind, f32 gy, const Vis *vis, f32 lev)
+SMALL static void creature(int kind, f32 gy, const Vis *vis, f32 lev)
 {
     f32 t = vis->t, x = cr.x, f = cr.dir;
     int i;

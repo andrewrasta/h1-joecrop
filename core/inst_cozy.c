@@ -146,6 +146,7 @@ static void cozy_post(const Blk *b, f32 *l, f32 *r, int n)
     sounding = 0;
     svf_set(&rf, 1300.0f, 0.9f, b->isr);
     hum_ph = fractf(hum_ph + 100.0f * (f32)n * b->isr);
+    post_k = k;
     for (i = 0; i < n; i++) {
         f32 nz = noise_s(&dust_rng), x, lo, bp;
         act += (want - act) * 0.00005f;
@@ -184,7 +185,7 @@ enum { W_RAIN, W_SUNSET, W_SNOW, W_MOON, W_STARS, W_FOG, W_FIREWORKS, W_STORM };
 
 static f32 hsh(uint32_t n) { n = (n ^ 61u) ^ (n >> 16); n *= 9u; n ^= n >> 4; n *= 0x27d4eb2du; n ^= n >> 15; return (f32)(n & 0xFFFFu) * (1.0f / 65536.0f); }
 
-static APART void weather(int w, f32 a, const Vis *vis)
+SMALL static APART void weather(int w, f32 a, const Vis *vis)
 {
     f32 t = vis->t, W = WX1 - WX0, H = WY1 - WY0;
     int i, j;
@@ -312,7 +313,7 @@ static APART void weather(int w, f32 a, const Vis *vis)
 
 /* RAIN and STORM: drops on the glass itself. Each sits and swells, then lets go and runs down in fits,
  * leaving a wet track that dries from the top. */
-static APART void glass(int w, f32 a, const Vis *vis)
+SMALL static APART void glass(int w, f32 a, const Vis *vis)
 {
     f32 t = vis->t, W = WX1 - WX0;
     int i, n = w == W_STORM ? 9 : 6;
@@ -342,7 +343,7 @@ static f32 pot_x, pot_y, pot_v, pot_t, pot_p, pot_idle;
 static uint32_t pot_seen;
 static int pot_done;
 
-static APART void pot(const Vis *vis)
+SMALL static APART void pot(const Vis *vis)
 {
     f32 t = vis->t;
     int i;

@@ -1,7 +1,8 @@
 /* h1 - the public calls that are not the UI's or the engine's own: start-up and saved state. */
 #include "internal.h"
+#include "beat.h"
 
-void knobs_default(int inst, int algo)
+SMALL void knobs_default(int inst, int algo)
 {
     int a, k;
     for (a = 0; a < NALGO; a++)
@@ -10,7 +11,7 @@ void knobs_default(int inst, int algo)
                 KNOBS(inst, a)[k] = insts[inst]->def.knob0[k];
 }
 
-static void inst_default(int i)
+SMALL static void inst_default(int i)
 {
     st.ip[i] = insts[i]->def;
     knobs_default(i, -1);
@@ -19,7 +20,7 @@ static void inst_default(int i)
     st.ink[i][2] = insts[i]->ink[2];
 }
 
-static void defaults(void)
+SMALL static void defaults(void)
 {
     int i;
     uint8_t *p = (uint8_t *)&st;
@@ -41,7 +42,7 @@ static void defaults(void)
 }
 
 /* a state or a loop from when TIME was each instrument's takes the one of the instrument in hand */
-static void time_tidy(void)
+SMALL static void time_tidy(void)
 {
     if (st.seq[7] < 1 || st.seq[7] > 8)
         st.seq[7] = (uint8_t)((st.ip[st.inst < NINST ? st.inst : 0].fx[1] & 7u) + 1u);
@@ -80,6 +81,25 @@ SMALL void opt_unpack(void)
         if (opt[i] > OPT_MAX[i])
             opt[i] = i == OPT_TRANS ? TRANS_MID : 0;
     opt_pack();
+    mfx_unpack();
+}
+
+uint8_t mfx[NMFX];
+SMALL void mfx_unpack(void)
+{
+    static const uint8_t NEW[NMFX] = {0, 0, 50, 50};
+    int i;
+    for (i = 0; i < NMFX; i++) {
+        uint32_t v = st.ip[3 + i / 2].mix[1 + i % 2] - 1u;
+        mfx[i] = v <= 100u ? (uint8_t)v : NEW[i];
+    }
+    mfx_pack();
+}
+SMALL void mfx_pack(void)
+{
+    int i;
+    for (i = 0; i < NMFX; i++)
+        st.ip[3 + i / 2].mix[1 + i % 2] = (uint8_t)(mfx[i] + 1);
 }
 
 SMALL void opt_pack(void)
@@ -94,6 +114,7 @@ SMALL void opt_pack(void)
 SMALL void h1_init(uint32_t sample_rate)
 {
     defaults();
+    beat_reset();
     opt_unpack();
     eng_init(sample_rate);
     ui_init();
@@ -108,7 +129,7 @@ void h1_clock_source(uint32_t (*now)(void), uint32_t hz) { eng_clock_source(now,
 void h1_clock_out(void (*fn)(uint8_t status, uint8_t d1, uint8_t d2, uint32_t frame)) { eng_clock_out(fn); }
 void h1_midi_song_pos(uint32_t sixteenths) { eng_clock_pos(sixteenths); }
 
-const void *h1_state(uint32_t *size)
+SMALL const void *h1_state(uint32_t *size)
 {
     if (size)
         *size = (uint32_t)sizeof st;
@@ -116,22 +137,17 @@ const void *h1_state(uint32_t *size)
 }
 
 /* Take a saved blob. Call it right after h1_init, before the audio starts. Anything that does not
- * look like a state of this version or of one it can read (4, 5, 6 and 8) is refused, and every value is clamped to
+ * look like a state of this version is refused, and every value is clamped to
  * its range.
  *
  * The blob is bytes at any address: it is copied out a byte at a time and nothing is read from it as
  * a word. (A byte buffer may sit at an odd address, and the FM-1's CPU stops on a word read from one:
  * reading the magic straight out of the blob kept the first h1 from starting once it had saved.) */
-typedef char v4_is_664_bytes[H1_VERSION_4_SIZE == 664u ? 1 : -1];   /* what the FM-1s out there hold: these */
-typedef char v5_is_920_bytes[H1_VERSION_5_SIZE == 920u ? 1 : -1];   /* must not move with the layout */
-typedef char v6_is_1880_bytes[H1_VERSION_6_SIZE == 1880u ? 1 : -1];
-typedef char v8_is_3160_bytes[H1_VERSION_8_SIZE == 3160u ? 1 : -1];
-typedef char v9_is_3344_bytes[sizeof(H1State) == 3344u ? 1 : -1];
-typedef char old_head_is_the_same[offsetof(H1Old, ip) == offsetof(H1State, ip) ? 1 : -1];
+typedef char state_is_3344_bytes[sizeof(H1State) == 3344u ? 1 : -1];
 typedef char the_slots_hold_the_instruments[NINST <= NSLOT && NSLOT * NALGO < 255 ? 1 : -1];
 typedef char meta_holds_the_layers[H1_META_N == 6 + 3 * NLAYER ? 1 : -1];
-typedef char v9_fits_a_store_object[sizeof(H1State) <= 3840u ? 1 : -1];
-static void bytes(void *to, const uint8_t *from, uint32_t n)
+typedef char state_fits_a_store_object[sizeof(H1State) <= 3840u ? 1 : -1];
+SMALL static void bytes(void *to, const uint8_t *from, uint32_t n)
 {
     uint8_t *d = (uint8_t *)to;
     while (n--)
@@ -160,6 +176,8 @@ SMALL static void song_tidy(void)
         }
     for (i = 0; i < NLAYER; i++) {
         Layer *l = &st.layer[i];
+        if (lay_send[i][0] > 101) lay_send[i][0] = 0;
+        if (lay_send[i][1] > 101) lay_send[i][1] = 0;
         if (!part_ok(l->part)) {
             uint8_t *p = (uint8_t *)l;
             for (n = 0; n < sizeof *l; n++)
@@ -168,7 +186,6 @@ SMALL static void song_tidy(void)
         }
         l->open = 0;
         if (l->rsv[0] > 100) l->rsv[0] = 0;      /* how far the layer is turned down */
-        l->rsv[1] &= LAY_MUTE | LAY_SOLO;
         for (j = 0; j < 4; j++) {
             if (l->knob[j] > 100) l->knob[j] = 100;
             if (l->env[j] > 100) l->env[j] = 100;
@@ -188,69 +205,16 @@ SMALL static int state_take(const void *blob, uint32_t size)
 {
     const uint8_t *b = (const uint8_t *)blob;
     uint8_t *d = (uint8_t *)&st;
-    uint32_t magic = 0, was, n;
+    uint32_t magic = 0, n;
     int i, j, pg, a, had;
-    if (!blob)
-        return -1;
-    was = size == sizeof st ? H1_VERSION : size == H1_VERSION_8_SIZE ? 8u : size == H1_VERSION_6_SIZE ? 6u
-        : size == H1_VERSION_5_SIZE ? 5u : size == H1_VERSION_4_SIZE ? 4u : 0u;
-    if (!was)
+    if (!blob || size != sizeof st)
         return -1;
     for (n = 0; n < 4u; n++)
         ((uint8_t *)&magic)[n] = b[n];
-    if (magic != H1_MAGIC || b[offsetof(H1State, version)] != was)
+    if (magic != H1_MAGIC || b[offsetof(H1State, version)] != H1_VERSION)
         return -1;                               /* (refused: nothing has been touched) */
-    if (was == H1_VERSION) {
-        bytes(d, b, (uint32_t)sizeof st);
-        had = st.ninst < NINST ? st.ninst : NINST;
-    } else {
-        /* An older state, of fourteen instruments of eight algorithms: each of its tables goes to the start
-         * of this one's, and its parts are counted now. Before version 8 a step's notes have no velocity
-         * (they play at full, as they did) and no layer (they follow their part, as they did), and LAYERS
-         * comes on: recording over a loop on another instrument is what h1 does now. Before version 6 a
-         * step held four notes, with in version 5 the part of each after all the notes, and an
-         * instrument's algorithms shared four knobs, so every algorithm starts from where those stood and
-         * nothing sounds different after the update. The ninth algorithm (HOOVER) starts as new. */
-        const uint8_t *notes = b + offsetof(H1Old, steps);
-        for (n = 0; n < sizeof st; n++)
-            d[n] = 0;
-        bytes(d, b, (uint32_t)offsetof(H1Old, ip));
-        bytes(st.ip, b + offsetof(H1Old, ip), H1_OLD_NINST * (uint32_t)sizeof(InstParams));
-        bytes(st.ink, b + offsetof(H1Old, ink), H1_OLD_NINST * 3u);
-        if (was >= 6u) {
-            bytes(st.steps, notes, (uint32_t)sizeof st.steps);
-            bytes(st.step_part, b + offsetof(H1Old, step_part), (uint32_t)sizeof st.step_part);
-            for (i = 0; i < (int)H1_OLD_NINST; i++)
-                for (a = 0; a < (int)H1_OLD_NALGO; a++)
-                    bytes(st.knob[i][a], b + offsetof(H1Old, knob) + ((uint32_t)i * H1_OLD_NALGO + (uint32_t)a) * 4u, 4u);
-        } else {
-            const uint8_t *parts = was >= 5u ? notes + NSTEP * H1_OLD_SNOTE : 0;
-            for (i = 0; i < NSTEP; i++)
-                for (j = 0; j < NSNOTE; j++) {
-                    st.steps[i][j] = j < (int)H1_OLD_SNOTE ? notes[(uint32_t)i * H1_OLD_SNOTE + (uint32_t)j] : 0;
-                    st.step_part[i][j] = parts && j < (int)H1_OLD_SNOTE ? parts[(uint32_t)i * H1_OLD_SNOTE + (uint32_t)j] : 0;
-                }
-            for (i = 0; i < (int)H1_OLD_NINST; i++)
-                for (a = 0; a < (int)H1_OLD_NALGO; a++)
-                    for (j = 0; j < 4; j++)
-                        st.knob[i][a][j] = st.ip[i].knob0[j];
-        }
-        if (was >= 8u) {
-            bytes(st.step_vel, b + offsetof(H1Old, step_vel), (uint32_t)sizeof st.step_vel);
-            bytes(st.step_lay, b + offsetof(H1Old, step_lay), (uint32_t)sizeof st.step_lay);
-            bytes(st.layer, b + offsetof(H1Old, layer), (uint32_t)sizeof st.layer);
-        } else
-            st.seq[6] = 1;
-        for (i = 0; i < NSTEP; i++)
-            for (j = 0; j < NSNOTE; j++)
-                st.step_part[i][j] = PART_V8(st.step_part[i][j]);
-        for (i = 0; i < NLAYER; i++)
-            st.layer[i].part = PART_V8(st.layer[i].part);
-        for (i = 0; i < (int)H1_OLD_NINST && i < NINST; i++)
-            for (a = (int)H1_OLD_NALGO; a < NALGO; a++)
-                knobs_default(i, a);
-        had = (int)H1_OLD_NINST < NINST ? (int)H1_OLD_NINST : NINST;
-    }
+    bytes(d, b, (uint32_t)sizeof st);
+    had = st.ninst < NINST ? st.ninst : NINST;
     for (i = had; i < NSLOT; i++) {              /* instruments that came after the state was saved: as new */
         uint8_t *p = (uint8_t *)&st.ip[i];
         for (n = 0; n < sizeof st.ip[i]; n++)
@@ -279,6 +243,9 @@ SMALL static int state_take(const void *blob, uint32_t size)
                 if (KNOBS(i, a)[j] > 100) KNOBS(i, a)[j] = 100;
         }
         if (st.ip[i].algo >= NALGOS(i)) st.ip[i].algo = 0;
+        if (PIANO(i))                            /* (its first builds saved a paler pink: always this build's) */
+            for (j = 0; j < 3; j++)
+                st.ink[i][j] = insts[i]->ink[j];
         if (st.ip[i].mix[IP_CUT] > 100) st.ip[i].mix[IP_CUT] = 0;           /* (not a volume: full, rather than an instrument gone quiet) */
         for (pg = 1; pg < NPAGE; pg++)
             for (j = 0; j < 4; j++) {
@@ -318,14 +285,14 @@ int h1_screen(void) { return opt[OPT_SCREEN]; }
 int h1_midi_channel(void) { return opt[OPT_CHAN]; }
 int h1_volume_cap(void) { return 1000 - 100 * opt[OPT_MAXVOL]; }
 
-void h1_ink(int inst, uint8_t rgb[3])
+SMALL void h1_ink(int inst, uint8_t rgb[3])
 {
     int i;
     for (i = 0; i < 3; i++)
         rgb[i] = inst >= 0 && inst < NINST ? st.ink[inst][i] : 255;
 }
 
-void h1_set_ink(int inst, uint8_t r, uint8_t g, uint8_t b)
+SMALL void h1_set_ink(int inst, uint8_t r, uint8_t g, uint8_t b)
 {
     if (inst < 0 || inst >= NINST)
         return;
@@ -340,54 +307,72 @@ static uint32_t loop_saved_gen, loop_given_gen;
 /* The song (0.3.3): what goes with the loop besides its notes, the sequencer's settings, the steps and the
  * layers, saved with it in its record (h1_song). The state holds them too, but the state is saved only once
  * nothing sounds, so a pattern or a layer made while the loop played was lost at a power-off (#39, #71). */
-#define SONG_MAGIC 0x4C533148u                   /* "H1SL" */
-#define SONG_MAGIC0 0x47533148u                  /* "H1SG": 0.3.3's and 0.4.0's, the layers' lengths not in it */
+#define SONG_MAGIC 0x33533148u                   /* "H1S3", and its last digit up by what is in it: as LOOP_VERSION, another
+                                                  * when what it says means something else */
+#define SONG_BEATS 1u                            /* "4": the 808's beats, the last part */
+#define SONG_SENDS 2u                            /* "5", and "6" with the beats: each layer's ECHO and SPACE, before them */
 static const struct { uint8_t *p; uint16_t n; } song_parts[] = {
     {st.seq, sizeof st.seq}, {&st.steps[0][0], sizeof st.steps}, {&st.step_part[0][0], sizeof st.step_part},
     {&st.step_vel[0][0], sizeof st.step_vel}, {&st.step_lay[0][0], sizeof st.step_lay},
     {(uint8_t *)st.layer, sizeof st.layer},
-    {(uint8_t *)&songp, sizeof songp},           /* (0.4.0: SONG's parts; a 0.3.3 record ends before them) */
+    {(uint8_t *)&songp, sizeof songp},           /* SONG's parts */
     {(uint8_t *)lay_len, sizeof lay_len},
+    {&lay_send[0][0], sizeof lay_send},
+#ifdef H1_808
+    {(uint8_t *)&beat, sizeof beat},
+#endif
 };
-#define SONG_N0 (4u + sizeof st.seq + 4u * sizeof st.steps + sizeof st.layer)
-#define SONG_N1 (SONG_N0 + sizeof songp)
-#define SONG_N (SONG_N1 + sizeof lay_len)
-typedef char song_is_h1s[SONG_N == H1_SONG_MAX && sizeof songp == 36u ? 1 : -1];
+#define SONG_N (4u + sizeof st.seq + 4u * sizeof st.steps + sizeof st.layer + sizeof songp + sizeof lay_len)
+#define BEATS_N 1412u                            /* the beats: h1 without the 808 steps over them */
+typedef char song_is_h1s[SONG_N + sizeof lay_send + H1_BEAT_N == H1_SONG_MAX && sizeof songp == 36u ? 1 : -1];
 
-static uint32_t song_size(const uint8_t *b, uint32_t at, uint32_t size)   /* the song's record at b + at: its size, 0 none */
+static uint32_t song_size(const uint8_t *b, uint32_t at, uint32_t size, uint32_t *has)   /* the song's record at b + at: its size, 0 none */
 {
-    uint32_t m;
-    if (size < at + SONG_N0)
+    uint32_t m, n;
+    *has = 0;
+    if (size < at + SONG_N)
         return 0;
     m = (uint32_t)b[at] | (uint32_t)b[at + 1] << 8 | (uint32_t)b[at + 2] << 16 | (uint32_t)b[at + 3] << 24;
-    if (m == SONG_MAGIC)
-        return size >= at + SONG_N ? SONG_N : 0;
-    if (m == SONG_MAGIC0)
-        return size >= at + SONG_N1 ? SONG_N1 : SONG_N0;
-    return 0;
+    m = (m - SONG_MAGIC) >> 24 | (m - SONG_MAGIC) << 8;      /* (the digit, 0 to 3) */
+    if (m > (SONG_BEATS | SONG_SENDS))
+        return 0;
+    n = SONG_N + (m & SONG_SENDS ? sizeof lay_send : 0u) + (m & SONG_BEATS ? BEATS_N : 0u);
+    *has = m;
+    return size >= at + n ? n : 0;
 }
 
-static uint32_t song_hash(void)                  /* FNV-1a: it moves when any of it does */
+#define NPART (sizeof song_parts / sizeof song_parts[0])
+#define NBASE (NPART - (H1_BEAT_N != 0u))        /* all but the beats */
+static uint32_t parts_hash(uint32_t i, uint32_t to)      /* FNV-1a: it moves when any of them does */
 {
-    uint32_t h = 2166136261u, i, k;
-    for (i = 0; i < sizeof song_parts / sizeof song_parts[0]; i++)
+    uint32_t h = 2166136261u, k;
+    for (; i < to; i++)
         for (k = 0; k < song_parts[i].n; k++)
             h = (h ^ song_parts[i].p[k]) * 16777619u;
     return h;
 }
-
-const void *h1_song(uint32_t *size)
+static uint32_t beat_seen;                       /* the beats' part of it: as it was at the last pause in the editing */
+static uint32_t song_hash(void)
 {
-    static uint8_t b[SONG_N];
-    uint32_t i, at = 4;
-    b[0] = (uint8_t)SONG_MAGIC; b[1] = (uint8_t)(SONG_MAGIC >> 8); b[2] = (uint8_t)(SONG_MAGIC >> 16); b[3] = (uint8_t)(SONG_MAGIC >> 24);
-    for (i = 0; i < sizeof song_parts / sizeof song_parts[0]; at += song_parts[i].n, i++)
+    beat_seen = parts_hash(NBASE, NPART);
+    return parts_hash(0, NBASE) ^ beat_seen;
+}
+/* for h1_loop_dirty: a step tapped or a knob turned as the beat runs is no save of its own, each would be a record in
+ * the flash and there is room for few until it stops. They are saved together, once the hand has let it be a while. */
+static uint32_t song_now(void) { return beat_settled() ? song_hash() : parts_hash(0, NBASE) ^ beat_seen; }
+
+SMALL const void *h1_song(uint32_t *size)
+{
+    static uint8_t b[H1_SONG_MAX];
+    uint32_t i, at = 4, none = (uint32_t)beat_as_new(), m = SONG_MAGIC + ((SONG_SENDS | (none ? 0u : SONG_BEATS)) << 24);   /* (no beats: left out) */
+    b[0] = (uint8_t)m; b[1] = (uint8_t)(m >> 8); b[2] = (uint8_t)(m >> 16); b[3] = (uint8_t)(m >> 24);
+    for (i = 0; i < (none ? NBASE : NPART); at += song_parts[i].n, i++)
         bytes(b + at, song_parts[i].p, song_parts[i].n);
-    *size = SONG_N;
+    *size = at;
     return b;
 }
 
-const void *h1_loop(uint32_t *size)
+SMALL const void *h1_loop(uint32_t *size)
 {
     uint32_t n;
     const void *p;
@@ -413,27 +398,31 @@ SMALL const void *h1_loop_export(uint32_t *size, uint8_t meta[H1_META_N])
     for (i = 0; i < NLAYER; i++) {
         meta[6 + i] = st.layer[i].part;
         meta[22 + i] = st.layer[i].rsv[0];
-        meta[38 + i] = st.layer[i].rsv[1];
+        meta[38 + i] = st.layer[i].rsv[1] & (LAY_MUTE | LAY_SOLO);
     }
     if (size)
         *size = n;
     return p;
 }
 
-int h1_loop_load(const void *blob, uint32_t size)
+SMALL int h1_loop_load(const void *blob, uint32_t size)
 {
     const uint8_t *b = (const uint8_t *)blob;
     uint32_t at = size >= 12u ? 12u + 8u * ((uint32_t)b[6] | (uint32_t)b[7] << 8) : size, i;
     int r;
-    uint32_t np = sizeof song_parts / sizeof song_parts[0], sn = song_size(b, at, size);
+    uint32_t has, sn = song_size(b, at, size, &has);
     songp.on = songp.n = 0;
     songp.known = 0;
     for (i = 0; i < NLAYER; i++)
-        lay_len[i] = 0;
+        lay_len[i] = lay_send[i][0] = lay_send[i][1] = 0;
+    beat_reset();
     if (sn) {
-        np -= sn == SONG_N ? 0u : sn == SONG_N1 ? 1u : 2u;
-        for (at += 4u, i = 0; i < np; at += song_parts[i].n, i++)
-            bytes(song_parts[i].p, b + at, song_parts[i].n);
+        for (at += 4u, i = 0; i < (has & SONG_BEATS ? NPART : NBASE); i++)
+            if (i != NBASE - 1u || (has & SONG_SENDS)) {         /* (the sends are the last before the beats) */
+                bytes(song_parts[i].p, b + at, song_parts[i].n);
+                at += song_parts[i].n;
+            }
+        beat_tidy();
         song_tidy();                             /* (the record's song before its notes: they name its layers) */
     }
     r = eng_loop_load(b, size);
@@ -442,12 +431,12 @@ int h1_loop_load(const void *blob, uint32_t size)
     return r;
 }
 
-uint32_t h1_song_layers(const void *blob, uint32_t size, uint16_t *muted)
+SMALL uint32_t h1_song_layers(const void *blob, uint32_t size, uint16_t *muted)
 {
     const uint8_t *b = (const uint8_t *)blob, *l;
-    uint32_t at = size >= 12u ? 12u + 8u * ((uint32_t)b[6] | (uint32_t)b[7] << 8) : size, have = 0, i;
+    uint32_t at = size >= 12u ? 12u + 8u * ((uint32_t)b[6] | (uint32_t)b[7] << 8) : size, have = 0, i, has;
     *muted = 0;
-    if (!song_size(b, at, size))
+    if (!song_size(b, at, size, &has))
         return 0;
     l = b + at + 4u + sizeof st.seq + 4u * sizeof st.steps;
     for (i = 0; i < NLAYER; i++, l += sizeof(Layer))
@@ -464,22 +453,23 @@ uint32_t h1_song_layers(const void *blob, uint32_t size, uint16_t *muted)
 SMALL void slot_take(const void *blob, uint32_t size)
 {
     const uint8_t *b = (const uint8_t *)blob;
-    uint32_t at, sn = 0;
-    if (!b) {
+    uint32_t at, has, sn = 0;
+    if (!b || size < 12u || b[4] != LOOP_VERSION) {              /* (none, or one from before: as an empty slot) */
         defaults();
         opt_unpack();
         eng_init(0);
         songp.on = songp.n = 0;
         songp.known = 0;
+        beat_reset();
         for (at = 0; at < NLAYER; at++)
-            lay_len[at] = 0;
+            lay_len[at] = lay_send[at][0] = lay_send[at][1] = 0;
         song_saved = ~song_hash();               /* (the ring keeps the empty loop through a power-off) */
         return;
     }
     at = size >= 12u ? 12u + 8u * ((uint32_t)b[6] | (uint32_t)b[7] << 8) : size;
     if (at > size)
         at = size;
-    sn = song_size(b, at, size);
+    sn = song_size(b, at, size, &has);
     if (size > at + sn && state_take(b + at + sn, size - at - sn) == 0)
         eng_init(0);
     h1_loop_load(b, at + sn);
@@ -488,6 +478,6 @@ SMALL void slot_take(const void *blob, uint32_t size)
 uint32_t h1_loop_gen(void) { return eng_loop_gen(); }
 int h1_loop_room(void) { return (NLEV - eng_loop_used()) / 2; }
 int h1_loop_quiet(void) { return eng_loop_quiet(); }
-int h1_loop_dirty(void) { return (eng_loop_gen() != loop_saved_gen || song_hash() != song_saved) && !eng_loop_taking(); }
+int h1_loop_dirty(void) { return (eng_loop_gen() != loop_saved_gen || song_now() != song_saved) && !eng_loop_taking(); }
 void h1_loop_saved(void) { loop_saved_gen = loop_given_gen; song_saved = song_given; }
 void h1_midi_out(void (*fn)(uint8_t status, uint8_t d1, uint8_t d2)) { eng_midi_fn = fn; }

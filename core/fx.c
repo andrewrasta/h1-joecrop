@@ -2,7 +2,8 @@
  * ECHO (tempo-synced ping-pong, run at half rate so 1.5 s fits in 64 KB) and SPACE (a small
  * comb/all-pass reverb). One echo and one reverb for everything: each instrument sends to them at its own
  * ECHO and SPACE, their repeats and their room are those of the largest send that is playing, and TIME is
- * everyone's. TONE is an instrument's own, over its sound (fx_tone). */
+ * everyone's. MASTER FX sends the whole mix to the reverb too, and gives the room a size and a damping of its own;
+ * its FILTER is TONE over everything. TONE is an instrument's own, over its sound (fx_tone). */
 #include "internal.h"
 #include "dsp.h"
 
@@ -26,7 +27,7 @@ static uint16_t comb_i[2][NCOMB], ap_i[2][NAP];
 static f32 comb_f[2][NCOMB];
 
 static uint32_t rev_idle;
-#define REV_TAIL (12u * 44100u / CTRL)          /* control blocks: the tail at full SPACE is 90 dB down by then */
+#define REV_TAIL (14u * 44100u / CTRL)          /* control blocks: the longest tail, undamped, is 90 dB down by then */
 static f32 SRf = 44100.0f;
 
 /* The reverb's lines hold the top half of a float (eight bits of mantissa): its tail keeps its precision all
@@ -77,10 +78,10 @@ static inline f32 echo_read(uint32_t w, f32 delay)
 }
 
 /* One comb over the block, its output added to acc. */
-static inline void comb_run(int16_t *buf, uint32_t len, uint16_t *ki, f32 *fi, const f32 *in, const f32 *rm, f32 *acc)
+static inline void comb_run(int16_t *buf, uint32_t len, uint16_t *ki, f32 *fi, const f32 *in, const f32 *rm, f32 dm, f32 *acc)
 {
     uint32_t k = *ki;
-    f32 f = *fi;
+    f32 f = *fi, da = 1.0f - dm;
     int n = 0;
     while (n < CTRL) {
         int e = n + (int)imin(CTRL - n, (int32_t)(len - k));
@@ -88,7 +89,7 @@ static inline void comb_run(int16_t *buf, uint32_t len, uint16_t *ki, f32 *fi, c
         k += (uint32_t)(e - n);
         for (; n < e; n++, p++) {
             f32 y = rev_get(*p);
-            f = y * 0.68f + f * 0.32f;
+            f = y * da + f * dm;
             *p = rev_put(in[n] + f * rm[n]);
             acc[n] += y;
         }
@@ -120,22 +121,23 @@ static inline void ap_run(int16_t *buf, uint32_t len, uint16_t *ki, f32 *acc)
 }
 
 /* The reverb's two sides share nothing: the right one goes to the second core while this one makes the left. */
-static struct { const f32 *in, *rm; f32 *o[2]; } rj;
+static struct { const f32 *in, *rm; f32 *o[2], dm; } rj;
 
 static void rev_side(uint32_t c)
 {
     int i;
     for (i = 0; i < NCOMB; i++)
-        comb_run(comb_b[c][i], COMB_N(c, i), &comb_i[c][i], &comb_f[c][i], rj.in, rj.rm, rj.o[c]);
+        comb_run(comb_b[c][i], COMB_N(c, i), &comb_i[c][i], &comb_f[c][i], rj.in, rj.rm, rj.dm, rj.o[c]);
     for (i = 0; i < NAP; i++)
         ap_run(ap_b[c][i], AP_N(c, i), &ap_i[c][i], rj.o[c]);
 }
 
-void fx_block(f32 *l, f32 *r, const f32 *es, const f32 *ss, int time, f32 echo, f32 space, f32 bpm,
+void fx_block(f32 *l, f32 *r, const f32 *es, const f32 *ss, int time, f32 echo, f32 space, int size, int damp, f32 bpm,
               int (*c2_run)(void (*fn)(uint32_t), uint32_t arg), int (*c2_wait)(void))
 {
     static const f32 DIV[8] = {0.125f, 0.25f, 1.0f / 3.0f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f};   /* in beats */
-    f32 fb, tgt, wet, room, er[CTRL];
+    static f32 dm = 0.32f, gain = 1.0f;
+    f32 fb, tgt, wet, room, dt, gt = 1.0f, er[CTRL];
     int n, on2;
 
     /* ECHO */
@@ -178,13 +180,25 @@ void fx_block(f32 *l, f32 *r, const f32 *es, const f32 *ss, int time, f32 echo, 
     /* SPACE */
     wet = space * (0.25f + 0.55f * space);
     room = 0.74f + 0.235f * space;
+    if (size) {                                  /* a room of its own: its tail 0.4 s to 7 s, in even steps; a longer one
+                                                  * piles up louder, and half of that is taken back */
+        room = 1.0f - 0.4f * exp2fx((f32)size * -0.04f);
+        gt = sqrtfx(sqrtfx((1.0f - room * room) * (1.0f / 0.19f)));
+    }
+    gain += (gt - gain) * 0.05f;
+    if (absf(gt - gain) < 0.0005f)
+        gain = gt;
+    dt = damp <= 50 ? 0.0064f * (f32)damp : 0.32f + 0.0116f * (f32)(damp - 50);    /* (50: 0.32) */
+    dm += (dt - dm) * 0.05f;
+    if (absf(dt - dm) < 0.0005f)
+        dm = dt;
     {
         f32 in[CTRL], rm[CTRL], o[2][CTRL], ws = wet_s, rs = room_s, fed = 0.0f;
         for (n = 0; n < CTRL; n++) {
             ws += (wet - ws) * 0.002f;
             rs += (room - rs) * 0.002f;
             rm[n] = rs;
-            in[n] = (ss[n] + er[n] * ws) * 0.03f;
+            in[n] = (ss[n] + er[n] * ws) * (0.03f * gain);
             fed = maxf(fed, absf(in[n]));
             in[n] += 1e-18f;
             o[0][n] = o[1][n] = 0.0f;
@@ -196,6 +210,7 @@ void fx_block(f32 *l, f32 *r, const f32 *es, const f32 *ss, int time, f32 echo, 
             return;
         rj.in = in;
         rj.rm = rm;
+        rj.dm = dm;
         rj.o[0] = o[0];
         rj.o[1] = o[1];
         on2 = c2_run && c2_run(rev_side, 1);

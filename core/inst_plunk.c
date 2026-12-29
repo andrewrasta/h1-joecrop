@@ -197,7 +197,7 @@ static f32 glow[NDRUM], nod[3], nod_v[3], bolt_t;
 static uint32_t seen_serial[NVOICE], bolt_seed;
 static int next_drop, next_ring;
 
-static f32 hashf(uint32_t i)
+SMALL static f32 hashf(uint32_t i)
 {
     i = i * 747796405u + 2891336453u;
     i = ((i >> ((i >> 28) + 4u)) ^ i) * 277803737u;
@@ -206,7 +206,7 @@ static f32 hashf(uint32_t i)
 
 /* a leaf or a stem: from its foot, len long, leaning by lean (turns from straight up), bending over as it
  * goes, in seg pieces; thick at the foot and a point at the tip. Leaves where the tip is. */
-static APART void blade(f32 x, f32 y, f32 len, f32 lean, f32 bend, f32 w, f32 a, int seg, f32 *tx, f32 *ty)
+SMALL static APART void blade(f32 x, f32 y, f32 len, f32 lean, f32 bend, f32 w, f32 a, int seg, f32 *tx, f32 *ty)
 {
     int i;
     f32 step = len / (f32)seg, taper = 0.88f / (f32)seg;
@@ -219,7 +219,7 @@ static APART void blade(f32 x, f32 y, f32 len, f32 lean, f32 bend, f32 w, f32 a,
 }
 
 /* a tuft of lawn: three short blades from one foot */
-static APART void tuft(f32 x, f32 y, f32 h, f32 sway, f32 a)
+SMALL static APART void tuft(f32 x, f32 y, f32 h, f32 sway, f32 a)
 {
     int k;
     for (k = -1; k <= 1; k++)

@@ -12,7 +12,7 @@
 #include "../core/internal.h"
 #include "../core/h1.h"
 
-#define BARD 12
+#define BARD 10
 #define BLK 256
 #define WIN 10                                   /* blocks a window: 58 ms */
 #define AFTER 8000                               /* ms listened after the note */

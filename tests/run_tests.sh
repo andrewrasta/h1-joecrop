@@ -122,6 +122,10 @@ ASAN_OPTIONS=detect_leaks=0 build/h1slots
 "${CC:-cc}" -std=c99 -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
     core/*.c tests/tempo.c -o build/h1tempo -lm
 ASAN_OPTIONS=detect_leaks=0 build/h1tempo
+# CHORDS: hold ARP, a chord a white key, led from the last; COLOR, SPREAD, STRUM; HOLD, OCT, HOME, the ARP and a take
+"${CC:-cc}" -std=c99 -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
+    core/*.c tests/chords.c -o build/h1chords -lm
+ASAN_OPTIONS=detect_leaks=0 build/h1chords
 # the battery: the white keys at boot and with HOME held, BATTERY LOW on the last bar
 "${CC:-cc}" -std=c99 -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
     core/*.c tests/battery.c -o build/h1battery -lm
@@ -131,3 +135,19 @@ ASAN_OPTIONS=detect_leaks=0 build/h1battery late
 "${CC:-cc}" -std=c99 -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
     core/gfx.c tests/lines.c -o build/h1lines -lm
 ASAN_OPTIONS=detect_leaks=0 build/h1lines
+# the 808 and its grid, built only with -DH1_808: steps, their own pitch, chance and roll, mutes, lengths, copies, under a loop, saved and read
+"${CC:-cc}" -std=c99 -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
+    -DH1_808 core/*.c tests/beat.c -o build/h1beat -lm
+ASAN_OPTIONS=detect_leaks=0 build/h1beat
+# the mixer: a layer's level and place its own, what is played live at its own, a take kept as it was played, saved
+"${CC:-cc}" -std=c99 -O2 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
+    core/*.c tests/mixer.c -o build/h1mixer -lm
+ASAN_OPTIONS=detect_leaks=0 build/h1mixer
+# MASTER FX: the whole mix to the reverb, the room's size and damping, the filter over everything; saved, and what a reset takes
+"${CC:-cc}" -std=c99 -O2 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
+    core/*.c tests/masterfx.c -o build/h1masterfx -lm
+ASAN_OPTIONS=detect_leaks=0 build/h1masterfx
+# each layer's own reverb and echo: two layers on one instrument, sent apart; kept as it was played, saved, and a loop from before them
+"${CC:-cc}" -std=c99 -O2 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
+    core/*.c tests/sends.c -o build/h1sends -lm
+ASAN_OPTIONS=detect_leaks=0 build/h1sends

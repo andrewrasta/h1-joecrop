@@ -53,7 +53,7 @@ static int ons(int lay, uint32_t *first, uint32_t *last)
     }
     return (int)c;
 }
-enum { COZY, ORBIT, KOI, HAUNT, TIDE, PIP, BONK };
+enum { COZY, KOI, TIDE, PIP, BONK };
 
 int main(void)
 {
@@ -195,6 +195,28 @@ int main(void)
     }
     opt[OPT_LEDS] = 0;
     st.keys[1] = 0;
+
+    /* writing steps on the SEQ page: SELECT is the cursor there too, and EDIT a rest */
+    {
+        SeqInfo si;
+        int i;
+        h1_init(44100);
+        go(300);
+        h1_button(H1_BTN_SEQ, 1); go(900); h1_button(H1_BTN_SEQ, 0); go(60);
+        if (h1_page() != PG_SEQ)
+            tap(H1_BTN_SEQ);
+        tap(H1_BTN_REC);
+        for (i = 0; i < 6; i++) { h1_encoder(H1_ENC_SELECT, 1); go(120); }
+        eng_seq_info(&si);
+        CHECK(h1_page() == PG_SEQ && si.cursor == 6, "SELECT moves the cursor over empty steps, and the page stays");
+        h1_key(5, 1); go(120); h1_key(5, 0); go(120);
+        tap(H1_BTN_EDIT);
+        h1_key(9, 1); go(120); h1_key(9, 0); go(120);
+        CHECK(st.steps[6][0] && !st.steps[5][0] && !st.steps[7][0] && st.steps[8][0] && h1_page() == PG_SEQ, "a note there, EDIT leaves the next blank");
+        tap(H1_BTN_REC);
+        h1_encoder(H1_ENC_SELECT, 1); go(60);
+        CHECK(h1_page() == PG_MIDI, "not writing: SELECT is the next page");
+    }
 
     printf("v040: %d checks, %d failed\n", checks, fails);
     return fails != 0;

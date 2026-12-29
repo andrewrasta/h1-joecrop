@@ -10,6 +10,10 @@ core/        the whole firmware: portable C99, single-precision float, no libc, 
   inst_*.c     one file per instrument: its sound and its picture, side by side
   smp.c        plays the recordings BARD and TWANG are built on (smp_data.c, written by tools/samples)
   plunk_data.c  PLUNK's recorded hits (written by tools/samples/drums.py; inst_plunk.c plays them)
+  mochi_data.h  the overtones and hammer of MOCHI's GRAND (written by tools/mock/mochi/pack.py)
+  cat.c        MOCHI's picture, from outlines (cat_data.h, written by tools/mock/cat_pack.py); hamster.c is
+               another for it, built with -DH1_HAMSTER
+  beat.c, inst_eight.c   an 808 with a step grid on the screen, built with -DH1_808 (off as it comes)
   str.h        the string those recordings' plucks are fed into
 port/rfm1/   the core as an .rfm1 (WebAssembly behind the fm1core ABI) for the FM-1 browser simulator
 port/host/   a script runner that writes images and WAVs: where art is tuned and tests run
@@ -110,8 +114,7 @@ The four home knobs belong to the algorithm: `st.knob[instrument][algorithm][4]`
 the knobs of the algorithm an instrument is on (`inst_touch`), which are the only ones a hand can
 turn, and they ease across a change of algorithm too. A part that goes on sounding on another
 algorithm gets that algorithm's knobs as they stand (`part_set`). What an instrument keeps for all
-its voices follows the algorithm in hand: its `post`, and a clock in `block` whose rate is a knob
-(ORBIT's spin). `tests/knobs.c` holds all of it, and the three resets on ENV.
+its voices follows the algorithm in hand: its `post`, and a clock in `block` whose rate is a knob. `tests/knobs.c` holds all of it, and the three resets on ENV.
 `post` runs once per instrument, on that instrument's own mix.
 
 Every instrument has a volume of its own beside MASTER (EDIT held, and SELECT or MASTER): `INST_VOL`, 0 to
@@ -179,20 +182,23 @@ the notches.
 
 Every recorded note also stores its part: the instrument and algorithm it was played on, in one
 byte (`PART`: 1 + instrument × 9 + algorithm, 0 for none, so sixteen instruments of nine algorithms
-fit; before version 9 it was `0x80 | instrument << 3 | algorithm`, which only had room for eight, and
-`PART_V8` reads that). Every voice carries the part it sounds and whether the sequencer started it. With
+fit). Every voice carries the part it sounds and whether the sequencer started it. With
 LAYERS off (`st.seq[6] == 0`) the stored parts are ignored and recorded notes go through the same
 path as a key, on the instrument in hand. With LAYERS on, the sequencer starts voices on the
 stored part directly, past the arpeggiator (the loop records what the arpeggiator played, not the
 keys held). The engine then renders the voices part by part into a mix per instrument, runs each
 instrument's `post` on its mix and its own TONE (`fx_tone`), and sums them. Each instrument also
 sends its mix to the one echo and the one reverb at its own ECHO and SPACE (`inst_out`, eased across the
-block), so a layer keeps its instrument's FX whatever is in hand. The echo's feedback and the reverb's room
+block), and a closed layer at its own (`lay_send`, saved with
+the song): where an instrument's parts send different amounts, its mix is sent at the least of them, after its post, and
+what each sends over that is taken from the part itself (`sends_set`, `part_out`). The echo's feedback and the reverb's room
 (and how much of the echo goes into the reverb) are those of the largest ECHO and SPACE among the
 instrument in hand and those heard in the last two seconds or on a playing layer (`FX_HOLD`), so the echo
 between a drum layer's hits keeps its repeats. TIME is everyone's: `st.seq[7]`, TIME + 1, saved with the
 state and the loop's song; 0 there is a state or a loop from before, which takes the TIME the instrument in
-hand had (`time_tidy`). The reverb stops running once nothing has been sent to it for longer than its
+hand had (`time_tidy`). MASTER FX (`mfx`, in spare bytes of the state, `mfx_pack`) adds
+the whole mix to the reverb's input, can set the room and its damping outright, and runs `fx_tone` over the
+lot after `fx_block`. The reverb stops running once nothing has been sent to it for longer than its
 longest tail. An instrument that is not in hand and has gone quiet keeps
 its `post` running for a third of a second, fading, so its tail is not cut. The snapshot for the picture
 leaves out the voices of other instruments.
@@ -273,22 +279,39 @@ the parts' lengths, `part_end`, counted off from the top, give the part and the 
 time, so app.c's clock is `plat_ms` there. `tests/clock.c` holds both on the core alone (pulses stamped
 on time and handed over late), `tests/touch.txt` the device's velocity and clock out.
 
-The saved state is version 9 (3344 bytes; 7 was never released). It has room for 16 instruments
-(`NSLOT`) of nine algorithms each, and keeps in `ninst` how many instruments it was saved with: on a
-load, the slots from there on come up as new, so adding an instrument (TILT and PLUNK) needs no new
-version; they are last in PRESETS so that an instrument's number, which a recorded note's part holds,
-never changed. Every older state is of fourteen instruments of eight algorithms (`H1Old`, read by offsets
-only): each of its tables goes to the start of version 9's, its parts are read the old way, HOOVER's
-knobs and the instruments past the fourteen come up as new. Version 8 (3160 bytes) is version 6 and,
-after the knob table, each step note's velocity and layer and the sixteen layers. A loop saved by 0.2.2 is loop version 1, read the same way; h1 now writes version 2. A version 6 state (1880 bytes)
-loads with its steps at full velocity on no layer, and LAYERS on. Versions 4 and 5 are the same up to the steps, where
-a step held four notes and not eight, and they have no table of knobs (an instrument's algorithms
-shared four). Version 4 (664 bytes) has no parts for its step notes; version 5 (920 bytes) has.
-`h1_state_load` takes all of them, straight from the bytes (`H1Old` in `internal.h` is the old layout): a version 4 state comes up with LAYERS
-on (since 0.2.2) and no parts kept, and in both older ones every algorithm starts from where the instrument's
-knobs stood, so nothing sounds different after an update. A step note with no part kept belongs
-to whichever instrument is in hand. An instrument's volume took a spare byte of version 6, so a
-v0.1.0 state loads as it is, at full, and a v0.1.0 firmware reads a newer state without minding.
+The saved state is version 10 (3344 bytes). It has room for 16 instruments (`NSLOT`) of nine algorithms
+each, and keeps in `ninst` how many instruments it was saved with: on a load, the slots from there on
+come up as new, so adding an instrument needs no new version. Add it last in `insts`, so that no other
+instrument's number, which a recorded note's part holds, moves. Taking ORBIT and HAUNT out moved them,
+so a state of any other version is refused and h1 starts as new; the same goes for a loop (`LOOP_VERSION`)
+and its song (`SONG_MAGIC`), and a slot stored before loads as an empty one. A step note with no part kept belongs
+to whichever instrument is in hand.
+
+A piano has a pedal, not a sustain level (`PIANO`, only MOCHI): there `piano_env` makes ENV's SUSTAIN how long a note
+rings once let go, and `halo` in `inst_mochi.c` lets 28 strings nobody plays sing with it.
+
+## Chords
+
+`core/chords.c` is the chords and their picture. It runs on the main loop, between `h1_key_vel` and the event
+queue: a white key becomes four notes (`EV_CHORD`), and from there the engine has notes like any others. So
+nothing after the queue knows about chords, with two exceptions.
+
+- **Time.** A strummed note is posted with how long to wait (up to 510 ms), and the engine counts it down
+  (`late`). A chord that is to change on a bar line (D# held) is posted a frame or two before it with the time left, its
+  predecessor's note-offs too, so the frame rate is not heard.
+- **Takes.** SNAP moves a chord's first note, and the others by as much (`chord_shift`); each on its own would go
+  to the 1/16 nearest it, half a chord one way and half the other. Its note-offs keep clear of notes that moved.
+
+A set is seven chords, a byte each (root and kind), and an order (`SETS`). `make` gives a chord's four notes over its root
+and its name, `place` lays them out as SPREAD says, from nothing but the chord and SPREAD: a key gives the same notes
+whatever came before it, and no two SPREADs give a chord the same notes. The order
+of `SETS` is saved (SET is an index): add new ones at the end.
+
+COLOR, SPREAD, STRUM and SET are kept in `mix[1]` and `mix[2]` of the first instrument and `mix[1]` of the second, bytes
+that were zero in every state before (`chords_pack`).
+
+The river keeps its shoreline in LAVA's field (`h1_scratch`): only one of the two is ever drawn in a frame.
+`tests/chords.c` holds all of it but the picture.
 
 ## Controls as values
 

@@ -21,10 +21,12 @@ import guide_media as g  # noqa: E402
 
 OUT = os.path.join(g.ROOT, "docs", "img", "hub-card.webp")
 FONT = "/usr/share/fonts/opentype/inter/InterDisplay-Black.otf"
+if not os.path.exists(FONT):
+    FONT = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
 ACCENT = (0xFF, 0xB0, 0x8A)  # fmhub.json "color"
 SIZE, MARGIN, GAP, TILE = 1024, 14, 12, 240
 # pictures that read better later in the phrase, once their trails have built up
-LATE = {"ORBIT", "INK"}
+LATE = {"INK"}
 
 
 def shot(tmp, i, name):

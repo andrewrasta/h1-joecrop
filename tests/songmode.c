@@ -3,8 +3,8 @@
  *
  *   with PLAY held (LAYERS on): OCT+ makes a part of the layers heard now, OCT- takes the last one off, EDIT
  *   turns the song on and off. On, the loop plays a part a pass, the last back to the first. The parts are
- *   saved with the loop with each layer's length, a part plays as long as its longest layer, records from 0.3.3
- *   (no parts) and 0.4.0 (no lengths) still load, CLEAR ALL clears them. */
+ *   saved with the loop with each layer's length, a part plays as long as its longest layer, a song
+ *   of another version is none, CLEAR ALL clears them. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,7 +41,7 @@ static void to_top(void)                         /* on until the loop has just c
     for (i = 0; i < 400 && pos() > 0.05f; i++)
         go(10);
 }
-enum { COZY, ORBIT, KOI, HAUNT, TIDE, PIP, BONK };
+enum { COZY, KOI, TIDE, PIP, BONK };
 
 int main(void)
 {
@@ -109,7 +109,7 @@ int main(void)
     p = (const uint8_t *)h1_loop(&n);
     memcpy(blob, p, n);
     p = (const uint8_t *)h1_song(&ns);
-    CHECK(ns == H1_SONG_MAX, "the song's size");
+    CHECK(ns == H1_SONG_MAX - H1_BEAT_N, "the song's size");
     memcpy(blob + n, p, ns);
     memcpy(old, blob, n + ns);
     tap(H1_BTN_PLAY);                            /* (stop) */
@@ -121,15 +121,10 @@ int main(void)
     CHECK(h1_loop_load(blob, n + ns) == 0, "the record loads");
     CHECK(songp.on && songp.n == 2 && songp.mask[1] == 3 && songp.known == 3, "with its parts");
     CHECK(!memcmp(lay_len, len, sizeof len), "and its layers' lengths");
-    sp = n + ns - (uint32_t)sizeof lay_len - (uint32_t)sizeof songp;
+    sp = n + ns - (uint32_t)sizeof lay_send - (uint32_t)sizeof lay_len - (uint32_t)sizeof songp;
     old[n] = 'H'; old[n + 1] = '1'; old[n + 2] = 'S'; old[n + 3] = 'G';
-    CHECK(h1_loop_load(old, sp + (uint32_t)sizeof songp) == 0, "a 0.4.0 record loads");
-    CHECK(songp.on && songp.n == 2 && songp.mask[1] == 3, "with its parts");
-    CHECK(!lay_len[0] && !lay_len[1], "its layers the whole loop's");
-    st.layer[0].part = 0;
-    CHECK(h1_loop_load(old, sp) == 0, "a 0.3.3 record loads");
-    CHECK(!songp.on && songp.n == 0 && songp.known == 0, "with no parts");
-    CHECK(st.layer[0].part != 0, "and its layers");
+    h1_loop_load(old, n + ns);
+    CHECK(!songp.on && songp.n == 0 && songp.known == 0, "a song of another version is none");
     h1_loop_load(blob, n + ns - 1);
     CHECK(songp.n == 0, "a record cut short has no song");
     memcpy(old, blob, n + ns);

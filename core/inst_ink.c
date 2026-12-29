@@ -119,7 +119,7 @@ static f32 cur_y[NVOICE], cur_w[NVOICE];
 static uint8_t cur_id[NVOICE];
 static uint32_t seen_i[NVOICE];
 
-static f32 hs(uint32_t i)
+SMALL static f32 hs(uint32_t i)
 {
     i = i * 747796405u + 2891336453u;
     i = ((i >> ((i >> 28) + 4u)) ^ i) * 277803737u;
@@ -130,7 +130,7 @@ static f32 pitch_y(f32 p) { return clampf(204.0f - (p - 41.0f) * 3.3f, 14.0f, 22
 
 /* one pixel column of one stroke: centre y, width w, in the algorithm's hand. cn = which column
  * of the scroll (it stays with the ink as it moves), id = which stroke, age in columns. */
-static void ink_col(int style, int x, f32 y, f32 w, uint32_t cn, uint32_t id, f32 age, f32 dry, f32 press, f32 a)
+SMALL static void ink_col(int style, int x, f32 y, f32 w, uint32_t cn, uint32_t id, f32 age, f32 dry, f32 press, f32 a)
 {
     int k;
     f32 h = w * 0.5f;

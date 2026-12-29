@@ -336,7 +336,7 @@ static struct {
     int side;
 } M;
 
-static void pj(f32 x, f32 y, f32 z)
+SMALL static void pj(f32 x, f32 y, f32 z)
 {
     PS = PF / (PD - y);
     PY = PY0 + (PH - z) * PS;

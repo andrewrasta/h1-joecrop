@@ -2,7 +2,7 @@
  *
  *   ARP          a key held while the ARP is switched on still lets its note go (#56); HOLD ARP latches only
  *                while the ARP runs
- *   layer view   PLAY held with LAYERS: a white key mutes its layer, held it solos it, with SELECT its
+ *   layer view   PLAY held with LAYERS: a white key mutes its layer, twice it solos it, held with SELECT its
  *                volume, with REC it is cleared (#55 #63); a quick tap of PLAY still stops
  *                held long and let go, the view stays until PLAY is held again or another button pressed
  *   layers       a layer's note starts on the layer's own knobs (TILT's BOUNCE, #52)
@@ -72,7 +72,7 @@ static uint32_t heard(int msec)
     }
     return m;
 }
-enum { COZY, ORBIT, KOI, HAUNT, TIDE, PIP, BONK, URCHIN, TWANG, LAVA, KNOT, INK, BARD, TURBO, TILT, PLUNK };
+enum { COZY, KOI, TIDE, PIP, BONK, URCHIN, TWANG, LAVA, KNOT, INK, BARD, TURBO, TILT, PLUNK };
 static const int WHITE[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
 
 int main(void)
@@ -224,7 +224,9 @@ int main(void)
     h1_encoder(H1_ENC_SELECT, 1);
     CHECK(h1_page() == PG_PLAY, "past SETUP: PLAY (0.4.0)");
     h1_encoder(H1_ENC_SELECT, 1);
-    CHECK(h1_page() == PG_FX, "past PLAY: round to FX");
+    CHECK(h1_page() == PG_MASTER, "past PLAY: MASTER FX");
+    h1_encoder(H1_ENC_SELECT, 1);
+    CHECK(h1_page() == PG_FX, "past MASTER FX: round to FX");
     tap(H1_BTN_HOME);
     go(300);
 
@@ -236,11 +238,11 @@ int main(void)
     note(4, 200);
     go(2200);
     tap(H1_BTN_REC);                             /* layer 1: COZY */
-    inst(ORBIT);
+    inst(KOI);
     tap(H1_BTN_REC);
     note(7, 300);
     go(1500);
-    tap(H1_BTN_REC);                             /* layer 2: ORBIT, over it */
+    tap(H1_BTN_REC);                             /* layer 2: KOI, over it */
     go(5000);
     CHECK(st.layer[0].part && st.layer[1].part, "two layers");
     CHECK(heard(5000) == 3u, "both are heard");
@@ -255,14 +257,18 @@ int main(void)
     h1_button(H1_BTN_PLAY, 1);
     go(100);
     h1_key(WHITE[0], 1); go(100); h1_key(WHITE[0], 0); go(40);
-    h1_key(WHITE[1], 1); go(1000); h1_key(WHITE[1], 0); go(40);   /* layer 2 held: solo */
+    go(400);
+    for (i = 0; i < 2; i++) { h1_key(WHITE[1], 1); go(80); h1_key(WHITE[1], 0); go(80); }   /* layer 2 twice: solo */
     h1_button(H1_BTN_PLAY, 0);
     go(100);
-    CHECK(!(st.layer[0].rsv[1] & LAY_MUTE) && (st.layer[1].rsv[1] & LAY_SOLO), "a tap unmutes, a hold solos");
+    CHECK(!(st.layer[0].rsv[1] & LAY_MUTE) && (st.layer[1].rsv[1] & LAY_SOLO), "a tap unmutes, two solo");
     CHECK(heard(5000) == 2u, "solo: only that one heard");
     h1_button(H1_BTN_PLAY, 1);
     go(100);
-    h1_key(WHITE[1], 1); go(1000); h1_key(WHITE[1], 0); go(40);
+    for (i = 0; i < 2; i++) { h1_key(WHITE[1], 1); go(80); h1_key(WHITE[1], 0); go(80); }
+    CHECK(!(st.layer[1].rsv[1] & LAY_MUTE), "and leave no mute behind");
+    h1_key(WHITE[1], 1); go(3000); h1_key(WHITE[1], 0); go(40);
+    CHECK(!(st.layer[1].rsv[1] & (LAY_MUTE | LAY_SOLO)), "held, however long: neither");
     h1_key(WHITE[0], 1);
     go(100);
     for (i = 0; i < 10; i++) {
@@ -273,7 +279,7 @@ int main(void)
     go(40);
     h1_button(H1_BTN_PLAY, 0);
     go(100);
-    CHECK(!(st.layer[1].rsv[1] & LAY_SOLO), "held again: solo off");
+    CHECK(!(st.layer[1].rsv[1] & LAY_SOLO), "twice again: solo off");
     CHECK(st.layer[0].rsv[0] == 10 && !(st.layer[0].rsv[1] & LAY_MUTE), "a key held with SELECT: its volume, and no mute");
     CHECK(heard(5000) == 3u, "both heard again");
     {
@@ -441,7 +447,7 @@ int main(void)
     hold(H1_BTN_REC, 3200);
     tap(H1_BTN_REC);                             /* (everything cleared) */
     go(300);
-    inst(HAUNT);
+    inst(TIDE);
     for (i = 0; i < 400; i++)
         h1_load(150);
     CHECK(eng_vcap() == 3, "over its time for long enough: three voices");
@@ -464,20 +470,20 @@ int main(void)
         h1_key(i, 0);
 
     /* ---- silence ---- */
-    go(15000);                                   /* (HAUNT's tails let go) */
-    inst(ORBIT);
+    go(15000);                                   /* (TIDE's tails let go) */
+    inst(KOI);
     note(5, 200);
     go(300);
     CHECK(!h1_silent(), "a note dying away is not silence");
     go(10000);
     CHECK(h1_silent(), "gone: silence");
-    st.ip[ORBIT].fx[0] = 80;                     /* a long echo */
+    st.ip[KOI].fx[0] = 80;                     /* a long echo */
     note(5, 200);
     go(1500);
     CHECK(!h1_silent(), "an echo still ringing is not silence");
     go(14000);
     CHECK(h1_silent(), "six seconds after the last note: silence, however faint the echo goes on");
-    st.ip[ORBIT].fx[0] = 0;
+    st.ip[KOI].fx[0] = 0;
     inst(COZY);                                  /* COZY crackles for ever */
     note(5, 200);
     go(14000);

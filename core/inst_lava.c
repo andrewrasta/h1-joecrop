@@ -118,7 +118,10 @@ H1_RAM static void lava_render(Voice *v, const Blk *b, f32 *out, int n)
 #define GN (240 / CELL + 1)
 #define NRES 4
 #define NBLOB (NVOICE + NRES + 1)
-static f32 field[GN * GN] H1_POOL;
+/* worked out afresh each frame, so CHORDS' river, drawn in place of an instrument, keeps its shore here */
+f32 h1_scratch[H1_SCRATCH_N] H1_POOL;
+#define field h1_scratch
+typedef char the_scratch_holds_the_field[H1_SCRATCH_N >= GN * GN ? 1 : -1];
 static struct { f32 x, y, vy, r, s, pop, popv; } bl[NBLOB];
 static uint32_t seen_s[NVOICE];
 static f32 boil, lev_s, lean_s, hoov_turn;         /* (HOOVER: the vortex's turn, in turns) */
@@ -144,13 +147,13 @@ static inline f32 nearness(int algo, f32 dx, f32 dy, f32 ir)
 
 /* how far along a cell's edge, in pixels, the level is crossed, from the corner worth a to the one worth b
  * (an edge it does not cross, with both corners the same, is never drawn: any number will do, but a real one) */
-static f32 cross(f32 a, f32 b)
+SMALL static f32 cross(f32 a, f32 b)
 {
     f32 d = a - b;
     return d != 0.0f ? (f32)CELL * a / d : 0.0f;
 }
 
-static void contour(f32 level, f32 w, f32 a)
+SMALL static void contour(f32 level, f32 w, f32 a)
 {
     int i, j;
     for (j = 0; j < GN - 1; j++) {
@@ -182,7 +185,7 @@ static void contour(f32 level, f32 w, f32 a)
     }
 }
 
-static void lava_draw(const Vis *vis)
+static SMALL void lava_draw(const Vis *vis)
 {
     f32 dt = vis->dt, t = vis->t, fold = vis->k[0], heat = vis->k[1], lean = (vis->k[2] - 0.0f), sub = vis->k[3];
     f32 speed = 0.35f + 1.6f * heat, nlev = 2.0f + fold * 6.0f, mt = smooth01(vis->algo_t), pool = 2.6f, strata = 0.0f, swirl = 0.0f;

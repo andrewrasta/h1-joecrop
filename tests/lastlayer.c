@@ -52,7 +52,7 @@ static uint32_t layers_of(int i)
             m |= 1u << l;
     return m;
 }
-enum { COZY, ORBIT };
+enum { COZY, KOI };
 
 int main(void)
 {
@@ -65,11 +65,11 @@ int main(void)
     inst(COZY);
     take(0);                                     /* slot 0 */
     take(2);                                     /* slot 1 */
-    inst(ORBIT);
+    inst(KOI);
     take(7);                                     /* slot 2 */
     inst(COZY);
     take(4);                                     /* slot 3 */
-    CHECK(layers_of(COZY) == 0xBu && layers_of(ORBIT) == 0x4u, "three COZY layers and an ORBIT one");
+    CHECK(layers_of(COZY) == 0xBu && layers_of(KOI) == 0x4u, "three COZY layers and a KOI one");
     eng_post(EV_CLEAR_LAY, 2);
     go(50);
     take(5);                                     /* slot 1 again, now the newest */
@@ -84,29 +84,29 @@ int main(void)
     CHECK(!strcmp(said, "LAYER 4 CLEARED"), "says LAYER 4 CLEARED");
     hold_rec(1000);
     CHECK(layers_of(COZY) == 0u, "again: the first");
-    CHECK(layers_of(ORBIT) == 0x4u && eng_seq_has(ORBIT), "ORBIT's layer still there");
+    CHECK(layers_of(KOI) == 0x4u && eng_seq_has(KOI), "KOI's layer still there");
     hold_rec(1000);
     strcpy(want, h1_instrument_name(COZY));
     strcat(want, " EMPTY");
     CHECK(!strcmp(said, want), "none left: EMPTY");
-    CHECK(layers_of(ORBIT) == 0x4u, "and ORBIT's left");
+    CHECK(layers_of(KOI) == 0x4u, "and KOI's left");
 
     /* held on: CLEAR ALL asked, as before */
     take(1);
     hold_rec(3300);
     CHECK(!strcmp(said, "TAP REC: CLEAR ALL"), "held three seconds: asks");
-    CHECK(layers_of(COZY) == 0u && layers_of(ORBIT) == 0x4u, "the first second took COZY's one layer");
+    CHECK(layers_of(COZY) == 0u && layers_of(KOI) == 0x4u, "the first second took COZY's one layer");
     tap(H1_BTN_REC);
     go(300);
-    CHECK(!eng_seq_has(ORBIT) && !layers_of(ORBIT), "REC: all cleared");
+    CHECK(!eng_seq_has(KOI) && !layers_of(KOI), "REC: all cleared");
 
     /* LAYERS off: the lot */
     st.seq[6] = 0;
     take(0);
-    inst(ORBIT);
+    inst(KOI);
     take(7);
     hold_rec(1000);
-    CHECK(!strcmp(said, "LOOP CLEARED") && !eng_seq_has(COZY) && !eng_seq_has(ORBIT), "LAYERS off: the whole loop");
+    CHECK(!strcmp(said, "LOOP CLEARED") && !eng_seq_has(COZY) && !eng_seq_has(KOI), "LAYERS off: the whole loop");
 
     printf("lastlayer: %d checks, %d failed\n", checks, fails);
     return fails != 0;

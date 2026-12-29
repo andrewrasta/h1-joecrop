@@ -11,8 +11,8 @@ import struct
 import sys
 import zlib
 
-INSTRUMENTS = ["COZY", "ORBIT", "KOI", "HAUNT", "TIDE", "PIP", "BONK", "URCHIN", "TWANG", "LAVA", "KNOT", "INK",
-               "BARD", "TURBO", "TILT", "PLUNK"]
+INSTRUMENTS = ["COZY", "KOI", "TIDE", "PIP", "BONK", "URCHIN", "TWANG", "LAVA", "KNOT", "INK",
+               "BARD", "TURBO", "TILT", "PLUNK", "MOCHI"]
 METERS = [(4, 4), (3, 4), (5, 4), (6, 8), (7, 8)]
 LOOP_MAGIC = 0x504C3148                         # "H1LP", synth.c
 
@@ -61,7 +61,7 @@ def read(raw):
     blob = b"".join(chunks[i] for i in sorted(chunks))
     if len(blob) != size or zlib.crc32(blob) != crc:
         raise ValueError(f"damaged: {len(blob)} of {size} bytes, CRC {zlib.crc32(blob):08X} against {crc:08X}")
-    if struct.unpack("<HH", blob[:4]) != (LOOP_MAGIC & 0xFFFF, LOOP_MAGIC >> 16) or blob[4] not in (1, 2):
+    if struct.unpack("<HH", blob[:4]) != (LOOP_MAGIC & 0xFFFF, LOOP_MAGIC >> 16) or blob[4] != 3:
         raise ValueError("not an h1 loop")
     nev, loop_len = struct.unpack("<HH", blob[6:10])
     events = [struct.unpack("<HBBBBBB", blob[12 + 8 * i:20 + 8 * i]) for i in range(nev)]
@@ -93,7 +93,7 @@ def track(evs, name=None):
 def part_name(part):
     if not part:
         return "h1"
-    inst, algo = (part - 1) // 8, (part - 1) % 8
+    inst, algo = (part - 1) // 9, (part - 1) % 9     # (PART, internal.h)
     return (INSTRUMENTS[inst] if inst < len(INSTRUMENTS) else f"INSTRUMENT {inst + 1}") + f" {algo + 1}"
 
 

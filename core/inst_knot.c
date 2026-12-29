@@ -111,13 +111,13 @@ H1_RAM static void knot_render(Voice *v, const Blk *b, f32 *out, int n)
 static f32 flow, ref_p = 60.0f, ref_v, e1s = 2.0f, e2s = 3.0f, scale_s = 1.0f, pop, popv, rot, idle = 1.0f;
 static uint32_t seen;
 
-static void knot_draw(const Vis *vis)
+static SMALL void knot_draw(const Vis *vis)
 {
     const KAlgo *a = &KA[vis->algo];
     f32 dt = vis->dt, t = vis->t, bloom = vis->k[0], ring = vis->k[1], twist = vis->k[2], warp = vis->k[3], mt = vis->algo_t;
     f32 amp[NVOICE], rat[NVOICE], sum = 0.0f, lo = 200.0f, damp, sc, ca, sa, tilt, ct, sti, style_a, px = 0.0f, py = 0.0f, pz = 0.0f, zamp;
     f32 U = 6.0f, lastx[4] = {0}, lasty[4] = {0};
-    static f32 hx[NP + 1], hy[NP + 1];
+    f32 *const hx = h1_scratch, *const hy = h1_scratch + NP + 1;
     int i, k, nv = 0, style = mt < 0.5f ? vis->algo_prev : vis->algo, step = 1, idx[NVOICE];
 
     if (vis->fresh) {

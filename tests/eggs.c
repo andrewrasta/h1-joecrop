@@ -31,7 +31,7 @@ static void go(int msec)                         /* the sound and the frames, as
 static void tap(int b) { h1_button(b, 1); go(40); h1_button(b, 0); go(40); }
 static void key(int k, int down_ms, int up_ms) { h1_key(k, 1); go(down_ms); h1_key(k, 0); go(up_ms); }
 static void inst(int i) { h1_encoder(H1_ENC_PRESET, i - h1_instrument()); go(600); }
-enum { COZY, ORBIT, KOI, HAUNT, TIDE, PIP, BONK, URCHIN, TWANG, LAVA, KNOT, INK, BARD, TURBO, TILT, PLUNK };
+enum { COZY, KOI, TIDE, PIP, BONK, URCHIN, TWANG, LAVA, KNOT, INK, BARD, TURBO, TILT, PLUNK };
 
 static void run_up(void)                         /* eight notes, each higher than the last */
 {
@@ -72,7 +72,7 @@ int main(void)
     peak = 0;
     go(300);
     CHECK(peak == 0 && eng_cues() == n, "a cue that does not exist is nothing");
-    eng_cue(CUE_HAUNT);
+    eng_cue(CUE_TURBO);
     go(100);
     eng_post(EV_PANIC, 0);
     go(60);
@@ -140,29 +140,6 @@ int main(void)
         key(i % 12, 40, 25);
     CHECK(eng_cues() == n + 1, "and once");
 
-    /* ORBIT: one note, alone, held */
-    inst(ORBIT);
-    n = eng_cues();
-    h1_key(5, 1); h1_key(9, 1);
-    go(6000);
-    CHECK(eng_cues() == n, "ORBIT: two notes held are not one");
-    h1_key(9, 0);
-    h1_key(5, 0);
-    go(300);
-    h1_key(5, 1);
-    go(19000);
-    CHECK(eng_cues() == n, "ORBIT: nineteen seconds is not long enough (#62)");
-    go(1500);
-    CHECK(eng_cues() == n + 1, "ORBIT: one note held twenty seconds is answered");
-    go(8000);
-    CHECK(eng_cues() == n + 1, "and once, however long it is held");
-    h1_key(5, 0);
-    go(300);
-    h1_key(5, 1);
-    go(21000);
-    h1_key(5, 0);
-    go(300);
-    CHECK(eng_cues() == n + 1, "ORBIT: not again within ten minutes (#62)");
     /* SETUP EGGS OFF: none of them, however they are asked for */
     opt[OPT_EGGS] = 1;
     inst(TURBO);
@@ -170,12 +147,6 @@ int main(void)
     for (i = 0; i < 80; i++)
         key(i % 12, 40, 25);
     CHECK(eng_cues() == n, "EGGS OFF: TURBO's siren stays away");
-    inst(ORBIT);
-    h1_key(5, 1);
-    go(21000);
-    h1_key(5, 0);
-    go(300);
-    CHECK(eng_cues() == n, "EGGS OFF: nothing comes to ORBIT");
     opt[OPT_EGGS] = 0;
 
     /* COZY: the same note, over and over */
@@ -201,18 +172,6 @@ int main(void)
     CHECK(eng_cues() == n + 1, "KOI: five notes down at once");
     for (i = 0; i < 4; i++) h1_key(3 * i, 0);
     h1_key(13, 0);
-    go(300);
-
-    /* HAUNT: a tritone, bare */
-    inst(HAUNT);
-    n = eng_cues();
-    h1_key(0, 1); h1_key(7, 1);
-    go(2000);
-    CHECK(eng_cues() == n, "HAUNT: a fifth is only a fifth");
-    h1_key(7, 0); h1_key(6, 1);
-    go(1500);
-    CHECK(eng_cues() == n + 1, "HAUNT: a tritone held");
-    h1_key(0, 0); h1_key(6, 0);
     go(300);
 
     /* TILT: hammered */

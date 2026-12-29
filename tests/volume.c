@@ -92,7 +92,7 @@ static void set_vol(int v)                       /* the way the simulator's slid
 /* ---- takes, each in a process of its own, and before this one has made a sound (h1_init does not
  * wind the engine's clocks and random numbers back or empty the echo, so two takes in one process
  * would not be the same notes, and the second would have the first's tail in it). The instrument and
- * its volume are set before anything is rendered: COZY and ORBIT sound with no key down, and what one
+ * its volume are set before anything is rendered: COZY sounds with no key down, and what one
  * of them puts in the echo is not the next instrument's to turn down. ---- */
 enum { T_CHORD, T_TURNED, T_LAYER, T_LAYER_LIVE };
 static void set_vol_now(int v)                   /* (no sound in between) */
@@ -126,7 +126,7 @@ static Heard take(int kind, int i, int v)
         go(600);
         h1_key(5, 0); h1_key(9, 0); h1_key(12, 0);
     } else {                                     /* LAYERS: a loop on instrument i at volume v, then another in hand */
-        int other = (i + 5) % NINST < 2 ? 4 : (i + 5) % NINST;   /* (one that is silent with no key down) */
+        int other = (i + 5) % NINST < 1 ? 2 : (i + 5) % NINST;   /* (one that is silent with no key down) */
         if (!h1_layers())                    /* (on from the start since 0.2.2) */
             pair();
         tap(H1_BTN_REC);
@@ -204,6 +204,8 @@ int main(void)
     }
     CHECK(quiet == NINST, "and turned down under the hand, every instrument is quieter");
     for (i = 0; i < NINST; i += 3) {
+        if (!strcmp(insts[i]->name, "808"))      /* (its keys write steps, not the loop: tests/beat.c) */
+            continue;
         /* LAYERS: the loop was played on one instrument and another is in hand. The loop follows its own
          * instrument's volume, and what the hand plays on the other is as loud as ever. */
         Heard full = taken(T_LAYER, i, 100), half = taken(T_LAYER, i, 50), none = taken(T_LAYER, i, 0);

@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.6.0
+
+Identity `FM-1_483000600`. The first release of the joecrop fork, from github.com/joecrop/h1, on its own
+identity: Robert-K's fork is `FM-1_482` and upstream h1 `FM-1_481`. It installs over either, and over any other
+firmware.
+
+**CHORDS** (hold ARP): each white key plays a whole chord, the same notes every time, over a
+river that breaks on a beach. The keys light for what goes well next.
+- K1 COLOR (thirteen, from bare fifths to stacked fourths and slash chords), K2 SPREAD (eight ways to lay it out, by name), K3 STRUM, K4 SET: 26 sets of seven chords, each with
+  the order they are often played in. C# and D# go back and on through it, D# held goes on every bar, on the loop's
+  bar lines. F#, G# and A# alter a chord: minor or major, a seventh, suspended.
+- A take keeps a chord together: it snaps as one, its strum as it was played. In STEP it goes in one step.
+- The four knobs are saved with the settings and in the slots.
+
+**MOCHI**, the fifteenth instrument: electric pianos, and a cat that plays every note on its own key.
+- STAGE, SUITCASE, DYNO, PHASE and WAH are a Rhodes, WURLY, VELVET and GRIT a Wurlitzer, worked out as they play and
+  not recorded; GRAND is a grand piano. BARK is how hard the hammer throws the tine, BELL its ting, MOTION the
+  tremolo, chorus, phaser or wah, DRIVE the amplifier.
+- ENV's SUSTAIN is the pedal: how long a note rings once let go, and how much the other strings sing with it.
+
+**The mixer** (hold PLAY, once the layer view): every layer has its own volume, place left to right, reverb and echo.
+- Hold a layer's white key and turn KNOB 1 to 4; with no key held they are LIVE's, what is played now. Tap a key to mute,
+  tap it twice to solo (it was a hold, which got in the way of the knobs), REC with it held clears.
+- A take keeps the four it was played with. The instrument's volume, ECHO and SPACE no longer move its recorded layers.
+
+**MASTER FX** (FX pressed twice, or SELECT past PLAY): REVERB over the whole mix, SIZE and DAMP of the room, and FILTER, one
+knob over everything. As it comes it does nothing.
+
+**ORBIT and HAUNT are gone**, to make room for CHORDS and MOCHI. Nothing saved by an earlier version
+loads: h1 starts as new after the update, the loop empty, and a slot stored before it loads as an empty one.
+
+**tools/h1_loop_mid.py** names the instruments right: it counted eight algorithms to each, not nine.
+
+**Writing steps on the SEQ page**: SELECT moves to any step and EDIT leaves one blank, as on the home screen.
+
+**ARP** opens its page as it comes up, now that it has a hold.
+
+**tools/play_mac.sh**: h1 in a window on a Mac, with sound, played from the computer's keyboard.
+
 ## 0.5.0
 
 Identity `FM-1_482000500`. The first release of the Robert-K fork, from github.com/Robert-K/h1, on its own
