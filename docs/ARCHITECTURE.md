@@ -218,7 +218,7 @@ with notes in the loop, or the steps). It is not saved; after a load the higher 
 A layer's length (`lay_len`, ticks) is its take's, set as it closes (`layers_close`): a short BARS or FREE take's
 `take_len`, else the loop's. `lay_place` says where that is: its first bar, its nudge, and how often it comes round
 (`every`: `LAY_ONCE`, so many bars, or 0, as often as it is long, which is all a layer from before 0.7.0 did). A layer's repeats are events of the loop like any
-other, with `COPY_TAG` in `rsv` (saved with them), so playing costs nothing more; `lay_edit` (`EV_PLACE`, from the TRACKS page) takes them
+other, with `COPY_TAG` in `rsv` (saved with them), so playing costs nothing more; `lay_edit` (`eng_post_place`, from the TRACKS page, in the main loop: the sequencers wait for it, `lev_busy`) takes them
 off, moves what was played and makes them again. With SONG
 on a part plays the loop from the top for the longest period among the layers it lets be heard (`part_end`, `lay_period`) and
 the shorter ones repeat inside it; a layer with no length, or one heard once a loop, makes it the whole loop.

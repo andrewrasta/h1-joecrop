@@ -189,6 +189,14 @@ int main(void)
     turn(1, H1_ENC_K3, 1); CHECK(AT(NT(5), 1.25f, 5.25f) && paired() && !strcmp(says(1, H1_ENC_K3), "EVERY 4"), "PLAYS: every 4 bars");
     turn(1, H1_ENC_K3, 1); CHECK(AT(NT(5), 1.25f, 3.25f, 5.25f, 7.25f) && AT(NT(6), 2.9f, 4.9f, 6.9f, 8.9f) && paired() && !strcmp(says(1, H1_ENC_K3), "REPEAT"), "REPEAT: all through the loop");
     turn(1, H1_ENC_K1, 1); CHECK(AT(NT(5), 2.25f, 4.25f, 6.25f, 8.25f) && paired(), "moved while it repeats");
+    { uint32_t q; eng_post_place(2, PLACE_NUDGE, 129); eng_post_place(2, PLACE_NUDGE, 127); go(500); CHECK(!h1_loop_dirty(), "being moved: not saved yet"); go(1500); CHECK(h1_loop_dirty(), "left alone: saved");
+      h1_loop(&q); h1_song(&q); h1_loop_saved(); CHECK(!h1_loop_dirty(), "once"); }
+    { int at = lay_place.l[1].at, k, on = 0, wrong = 0; f32 b;          /* (it is every 2 bars: moved a bar on, into the one that plays) */
+      eng_seq_info(&si); if (si.loop_state != LOOP_PLAY) start();
+      do { go(5); eng_seq_info(&si); b = si.lat; } while (b < 2.05f || b > 2.12f);
+      eng_post_place(2, PLACE_START, 129);
+      for (i = 0; i < 1300; i++) { go(5); eng_seq_info(&si); for (k = 0; k < NVOICE; k++) if (voices[k].stage && voices[k].gate && voices[k].lay == 2) { on++; wrong += si.lat > 2.0f && si.lat < 2.85f; } if (si.lat > 5.5f) break; }
+      CHECK(on && !wrong, "moved into the bar that plays: heard from the next"); eng_post_place(2, PLACE_START, 127); go(50); CHECK(lay_place.l[1].at == at, "and back"); }
     ln = 0; { const uint8_t *p = (const uint8_t *)h1_loop(&ln); memcpy(blob, p, ln); p = (const uint8_t *)h1_song(&sn); memcpy(blob + ln, p, sn); }
     CHECK(h1_loop_load(blob, ln + sn) == 0 && lay_place.l[1].at == 1 && !lay_place.l[1].every, "saved and loaded"); go(100);
     turn(1, H1_ENC_K3, -2); CHECK(AT(NT(5), 2.25f) && AT(NT(6), 3.9f) && paired(), "and ONCE again, after a load: only what was played");

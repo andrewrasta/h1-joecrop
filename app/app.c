@@ -753,7 +753,11 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     {
         uint32_t pct = us * 100u / (n * 1000000u / 44100u), pk = load_pk;
         h1_load((int)pct);
-        load_pk = pct > pk ? pct : pk - (pk >> 5);
+        static uint32_t k;
+        if (pct > pk)
+            load_pk = pct;
+        else if (!(++k & 7u) && pk)
+            load_pk = pk - 1u;                   /* (about 20 a second: the busy part of the loop is soon round again) */
     }
     pf_audio += us;
     pf_blocks++;

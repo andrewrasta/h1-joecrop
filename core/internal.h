@@ -135,11 +135,12 @@ extern f32 post_k;                               /* the low-pass an instrument's
 typedef struct { uint8_t at, every; int8_t nudge; } LayPlace;
 typedef struct { LayPlace l[NLAYER]; uint8_t bars, rsv[3]; } LayPlaces;
 extern LayPlaces lay_place;
-enum { PLACE_START, PLACE_NUDGE, PLACE_EVERY };   /* EV_PLACE: bits 16..17 what, 24..31 how far + 128 (PLACE_EVERY: every) */
+enum { PLACE_START, PLACE_NUDGE, PLACE_EVERY };   /* eng_post_place: what */
 void lay_zero(int i);
 uint32_t eng_step_layers(void);
 int eng_step_own(int i);
 void eng_post_place(int lay, int what, int v);
+int eng_loop_moving(void);
 extern uint16_t lay_len[NLAYER];   /* each layer's take, in ticks; 0 the whole loop's (a record from before them) */
 
 typedef struct H1State {
@@ -322,7 +323,7 @@ enum { EV_NOTE_ON = 1, EV_NOTE_OFF, EV_PANIC, EV_INST, EV_UNLATCH, EV_REC, EV_PL
        EV_LOAD,                  /* a slot's record in place of what is there (eng_load_p, slot_take; none: as new),
                                   * on playing if it played */
        EV_CHORD,                 /* a chord's note: bit 7 one after its first, 16..22 velocity, 24..31 when, in 2 ms */
-       EV_PLACE,                 /* a layer moved or repeated: a = 1..NLAYER (PLACE_START) */
+       EV_PLACE,                 /* a layer has been moved or repeated: a = 1..NLAYER */
        EV_DRUM,                  /* a drum of the 808 struck by hand: a = which, bit 7 hard */
        EV_TAP };                 /* a tap of tap tempo (EDIT held, the first key) */
 extern const void *volatile eng_load_p;

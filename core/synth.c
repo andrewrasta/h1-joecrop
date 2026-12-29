@@ -150,7 +150,6 @@ void eng_post_off(int note, int ms)
 {
     post(((uint32_t)EV_NOTE_OFF << 8) | ((uint32_t)note & 127u) | (uint32_t)iclamp((ms + 1) / 2, 0, 255) << 24);
 }
-void eng_post_place(int lay, int what, int v) { post(((uint32_t)EV_PLACE << 8) | (uint32_t)lay | (uint32_t)what << 16 | (uint32_t)(v & 255) << 24); }
 void eng_post_move(int from, int to, int vel)
 {
     post(((uint32_t)EV_NOTE_MOVE << 8) | ((uint32_t)from & 127u) | ((uint32_t)to & 127u) << 16 |
@@ -839,6 +838,7 @@ static int layer_of(int lay, int part)
 /* The layer view (0.3.1): a layer muted, or another soloed, plays nothing (its notes are skipped, as a
  * muted track's are); its volume is a gain on its voices in the mix. Only with LAYERS on: off, every
  * note follows the hand, layers or not. */
+static uint32_t lay_wait;                        /* bit l - 1: layer l was moved, and is heard again from the next bar */
 static uint32_t lay_hushed;                      /* bit l - 1: layer l is not heard, as of this block */
 SongParts songp;
 static int song_cur;                             /* the part playing (not saved: a song starts at its first) */
@@ -1046,7 +1046,7 @@ static void loop_play_range(f32 a, f32 b)
             if (layers()) {                      /* each note on the part it was played on, past the arpeggiator */
                 int part = lev[i].part ? lev[i].part : live_part(), lay = layer_of(lev[i].lay, part);
                 if (lev[i].on & 1) {
-                    if (lay_hush(lay))
+                    if (lay_hush(lay) || (lay && (lay_wait >> (lay - 1) & 1u)))
                         continue;
                     voice_on_part(n, part, 1, lay, vel);
                     mout(1, n, vel);
@@ -1094,6 +1094,11 @@ static void loop_tick(f32 dticks)
         }
     }
     end = part_end();
+    if (lay_wait) {                              /* (from an eighth before the bar line: a note nudged early is in) */
+        f32 bt = (f32)seq_bar_ticks();
+        if (ifloor((a + PICKUP) / bt) != ifloor((b + PICKUP) / bt))
+            lay_wait = 0;
+    }
     if (s != LOOP_REC)
         loop_play_range(a, b < end ? b : end);
     if (s == LOOP_DUB && take_left > 0.0f && (take_left -= dticks) <= 0.0f) {
@@ -1420,6 +1425,11 @@ static int lev_put(const LEv *e, f32 t)          /* another of it at t, at the e
     return 1;
 }
 static void lev_sort(void);
+/* Main loop: with a long loop this takes about as long as a block of sound, too long to do inside one (it popped). The
+ * sequencers and the events wait meanwhile (lev_busy, in block()), a few ms at most, and then catch up. */
+static volatile int lev_busy;
+static uint32_t edit_blk;                        /* when a layer was last moved, in blocks, and that one was */
+static int edited;
 static APART void lay_edit(int lay, int what, int v)
 {
     LayPlace *p = &lay_place.l[lay - 1];
@@ -1441,12 +1451,7 @@ static APART void lay_edit(int lay, int what, int v)
         for (i = 0; i < nlev; i++)
             if (lev[i].lay == lay && (f32)lev[i].tick >= len)
                 lev[i].rsv |= COPY_TAG;
-    for (i = 0; i < NVOICE; i++)
-        if (voices[i].stage && voices[i].gate && voices[i].seq == 1 && voices[i].lay == lay) {
-            voices[i].gate = 0;
-            voices[i].stage = 4;
-            mout(0, voices[i].note, 0);
-        }
+    post((uint32_t)EV_PLACE << 8 | (uint32_t)lay);
     for (i = 0; i < nlev; i++)                   /* what was played, each note with its own end */
         if (lev[i].lay == lay && (lev[i].on & 1) && !(lev[i].rsv & COPY_TAG)) {
             lev[i].rsv |= KEEP_TAG;
@@ -1687,6 +1692,7 @@ static void loop_stop(void)
         dub_end(1);
     rec_forget();
     loop_release();
+    lay_wait = 0;
     loop_state = nlev ? LOOP_IDLE : LOOP_EMPTY;
     loop_pos = 0.0f;
     layers_close();
@@ -2489,10 +2495,18 @@ static void handle(uint32_t e)
     case EV_CUE: cue_start(a); break;
     case EV_SUSTAIN: sustain(a & 1); break;
     case EV_CLEAR_LAY: clear_layer(a); break;
-    case EV_PLACE:
-        if (a >= 1 && a <= NLAYER)
-            lay_edit(a, (int)(e >> 16 & 3u), (int)(e >> 24 & 255u) - ((e >> 16 & 3u) == PLACE_EVERY ? 0 : 128));
+    case EV_PLACE: {                             /* a layer has moved: what of it the loop had sounding lets go, and it is */
+        int i;                                   /* back at the next bar (started over at every click, it took the voices) */
+        if (loop_state == LOOP_PLAY && a)
+            lay_wait |= 1u << ((a - 1) & (NLAYER - 1));
+        for (i = 0; i < NVOICE; i++)
+            if (voices[i].stage && voices[i].gate && voices[i].seq == 1 && voices[i].lay == a) {
+                voices[i].gate = 0;
+                voices[i].stage = 4;
+                mout(0, voices[i].note, 0);
+            }
         break;
+    }
     case EV_TAP:                                 /* stopped, the beat starts at the tap */
         if (!any_running())
             lfo_clock = 0.0f;
@@ -3385,6 +3399,7 @@ static void fly_end(f32 *L, f32 *R)
     inst_out(fly.inst, fly.b, fly.fade, fly.slot, L, R);
 }
 
+static f32 owed;                                 /* ticks the sequencers have waited (lev_busy) */
 static void block(f32 *L, f32 *R)
 {
     const InstParams *ip;
@@ -3425,18 +3440,23 @@ static void block(f32 *L, f32 *R)
 
     /* the panel's events and the sequencers, after the instrument has its numbers for this block:
      * a note that starts in an instrument's very first block finds them set */
-    while (pending_i < 0 && ev_r != ev_w) {
+    n = lev_busy;                                /* (the main loop is at the loop's notes: all this in a block or two) */
+    while (!n && pending_i < 0 && ev_r != ev_w) {
         uint32_t e = evq[ev_r];
         ev_r = (ev_r + 1u) & 63u;
         handle(e);
     }
-    if (nlate && pending_i < 0)
+    if (nlate && pending_i < 0 && !n)
         late_tick(dt);
     ip = &st.ip[cur_i];                          /* (LAYERS: an event may have changed the instrument in hand) */
     live = live_part();
     dticks = clock_follow(dticks, &bpm);
-    if (pending_i < 0) {
-        f32 stray = step_stray();
+    if (n)
+        owed += dticks;
+    else if (pending_i < 0) {
+        f32 stray = step_stray(), on = dticks;
+        dticks += owed;
+        owed = 0.0f;
         if (!layers() && step_playing && loop_running()) {   /* (LAYERS turned off under them: the one in hand) */
             if (st.seq[0] == SEQ_STEP)
                 loop_stop();
@@ -3448,6 +3468,7 @@ static void block(f32 *L, f32 *R)
         beat_tick(dticks);
         free_tick(dticks);
         arp_tick(ip, dticks);
+        dticks = on;
     }
     clock_send(dticks);
     if (any_running() && !lfo_run_was)          /* LFO SYNC: from the top as the sequencer starts */
@@ -4021,6 +4042,26 @@ uint32_t eng_sounding_lo(void)
                 m |= 1u << k;
         }
     return m;
+}
+
+void eng_post_place(int lay, int what, int v)    /* main loop (v: how far + 128, or PLACE_EVERY's every) */
+{
+    if (lay < 1 || lay > NLAYER)
+        return;
+    lev_busy = 1;
+    __asm__ volatile("" ::: "memory");
+    lay_edit(lay, what, what == PLACE_EVERY ? v & 255 : (v & 255) - 128);
+    __asm__ volatile("" ::: "memory");
+    lev_busy = 0;
+    edit_blk = blkno;
+    edited = 1;
+}
+/* a layer moved within the last second and a half: more may come, so no save yet (each is a record in the flash) */
+int eng_loop_moving(void)
+{
+    if (edited && blkno - edit_blk > (uint32_t)(SR * 1.5f) / CTRL)
+        edited = 0;
+    return edited;
 }
 
 /* main loop: the layers the pattern has notes on (bit l - 1) */
