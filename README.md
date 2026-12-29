@@ -1,12 +1,30 @@
 # h1 (or handy-1)
 
-A fork of [Jake Handy's h1](https://github.com/jakehandy/h1). **To install it,** download the files
-of the [latest release](https://github.com/Robert-K/h1/releases/latest) and follow
-[Install](#install). The Firmware Hub's h1 card installs upstream h1, without the changes below.
+A fork of [Robert-K's fork](https://github.com/Robert-K/h1) of [Jake Handy's h1](https://github.com/jakehandy/h1).
+It has everything in both, and the changes below. **They aren't in a release yet:** to get them, build the
+firmware from this repo ([For developers](#for-developers)). Robert-K's [latest release](https://github.com/Robert-K/h1/releases/latest)
+installs without building ([Install](#install)), but has only the second list. The Firmware Hub's h1 card installs upstream h1, with neither.
 
 ## What this fork adds
 
-- **Chords:** hold ARP and each white key plays a whole chord, with 26 sets to choose from (not in a release yet). See [Chords](#chords)
+<p>
+<img src="docs/img/mixer.png" width="200" alt="The mixer: a fader for each layer, LIVE at the right, and the four knobs of the layer held"> <img src="docs/img/masterfx.png" width="200" alt="MASTER FX: REVERB, SIZE, DAMP and FILTER"> <img src="docs/img/chords.png" width="200" alt="CHORDS: a chord as four strands of a river running down to a beach"> <img src="docs/img/mochi.png" width="200" alt="MOCHI: a cat playing a keyboard">
+</p>
+
+- **A mixer:** hold PLAY, and every recorded layer has its own volume, pan, reverb and echo. Hold a layer's white key and turn the four knobs; tap it to mute, tap it twice to solo. LIVE is what you're playing, and turning it down leaves your recordings alone
+- **MASTER FX:** press FX twice for a reverb over the whole mix, the size and damping of its room, and a filter over everything. See [MASTER FX](#master-fx)
+- **Chords:** hold ARP and each white key plays a whole chord, with 26 sets of chords to choose from and the black keys to alter them. See [Chords](#chords)
+- **MOCHI, a new instrument:** electric pianos, a Rhodes and a Wurlitzer through their amps and pedals, and a grand, played by a cat
+
+### Changes from Robert-K's fork
+
+- **ORBIT and HAUNT are gone**, to make room for MOCHI and the chords, so there are fifteen instruments. Loops, slots and settings saved by an earlier version don't load
+- **Solo is a double tap.** Holding a layer's key only selects it for the knobs
+- **A recording keeps the sound it was played with.** An instrument's volume, echo and reverb no longer move the layers already recorded on it: the mixer does
+- **FX pressed again opens MASTER FX** instead of going home. A third press, or HOME, goes home
+
+## What Robert-K's fork adds to h1
+
 - **Velocity from the keys:** notes play louder the harder you press, no hardware mod
 - **Effects per instrument:** each instrument keeps its own echo and reverb, so changing instrument no longer changes the effects on the loop
 - **MIDI clock:** follow a DAW or drum machine's tempo, or send yours to them
@@ -15,7 +33,7 @@ of the [latest release](https://github.com/Robert-K/h1/releases/latest) and foll
 - **Tempo-synced LFO:** or one that restarts with each note
 - **Tap tempo:** hold EDIT and tap the first key
 - **Undo:** hold REC to remove the last layer you recorded
-- **Pinned layer view:** hold PLAY a bit longer and the layer view stays open after you let go
+- **Pinned layer view:** hold PLAY a bit longer and the layer view (now the mixer) stays open after you let go
 - **Battery gauge:** hold HOME and the white keys show the charge
 - **Lighter on the CPU:** stacked layers cost up to half as much, so busy loops crackle less
 
@@ -36,7 +54,7 @@ record h1 straight into a computer or a phone. MIDI in works over USB and the TR
 at their velocity, and CC 20 to 23 turn the four knobs. MIDI out is USB only, on channel 1: the
 FM-1's TRS jack is an input. See [USB audio and MIDI](#usb-audio-and-midi).
 
-[![Download the fork](https://img.shields.io/github/v/release/Robert-K/h1?label=download%20the%20fork&style=for-the-badge&color=c8ff4a)](https://github.com/Robert-K/h1/releases/latest)
+[![Download Robert-K's release](https://img.shields.io/github/v/release/Robert-K/h1?label=Robert-K%27s%20release&style=for-the-badge&color=c8ff4a)](https://github.com/Robert-K/h1/releases/latest)
 
 [Install](#install) below takes about two minutes from a terminal.
 
@@ -101,7 +119,16 @@ same C code that goes on the device, and can play other FM-1 firmwares too.
 
 It works from the stock firmware (V15 or newer), from upstream h1 and from other custom firmwares.
 If the FM-1 runs something older than V15, update it to V15 with M-VAVE's updater first. You need
-Python 3.
+Python 3. Build the firmware first ([For developers](#for-developers)), then connect the FM-1 and run:
+
+```
+pip3 install mido python-rtmidi
+python3 base/tools/fm1_install.py app/build/h1.fwsc
+```
+
+### Or install Robert-K's release
+
+No building, but without this fork's own changes.
 
 1. From the [latest release](https://github.com/Robert-K/h1/releases/latest), download
    `h1-X.Y.Z.fwsc`, `fm1_install.py` and `fm1ports.py` into one folder.
@@ -118,11 +145,11 @@ Python 3.
    into h1 and the installer says `done`.
 
 If the FM-1 is still in another firmware's update mode, finish that update with that firmware's
-installer first. `python3 fm1_install.py --info` tells you what the FM-1 runs: this fork answers
+installer first. `python3 fm1_install.py --info` tells you what the FM-1 runs: this fork and Robert-K's answer
 `FM-1_482…`, upstream h1 `FM-1_481…`.
 
 Upstream h1 is on [The Firmware Hub](https://thefirmwarehub.com/firmware/h1/), installed in Chrome
-or Edge with no terminal. That one doesn't have this fork's changes.
+or Edge with no terminal. That one doesn't have either fork's changes.
 
 ## Leave h1 again
 
@@ -245,7 +272,7 @@ to a DAW. Hold both again to go back. It's never kept, so the FM-1 always starts
 | hold LFO | LFO FREE, SYNC, KEY and round, for the instrument in hand. SYNC: RATE is a note length, 8 bars to 1/32 (dotted and triplets too), at the tempo (MIDI clock's, with CLOCK IN), and the LFO starts from the top as the sequencer does. KEY: RATE in Hz as FREE, and a note played with none held starts the LFO from the top (legato notes leave it going). Switching takes RATE to the nearest speed |
 | SEQ + REC | LAYERS on and off (on by default): with it on, each take keeps its own instrument, algorithm and settings |
 | hold REC | Clear the loop or the pattern. With LAYERS on: clear the newest layer of the instrument in hand (`LAYER 3 CLEARED`), and each hold after the one before it, till none is left. Keep holding to three seconds and the screen asks `TAP REC: CLEAR ALL`: tap REC within three seconds to clear everything, or any other button to keep it |
-| hold PLAY | With LAYERS on: the mixer. A fader for each layer, and LIVE for what you play. KNOB 1 is LIVE's volume and KNOB 2 its place left to right. The white keys are the layers: hold one and turn KNOB 1 (or SELECT) for its volume and KNOB 2 for its place, tap one to mute it, hold one to solo it, hold one and press REC to clear it. A quick tap of PLAY still stops and starts |
+| hold PLAY | With LAYERS on: the mixer. A fader for each layer, and LIVE for what you play. KNOB 1 is LIVE's volume, KNOB 2 its place left to right, KNOB 3 its REVERB and KNOB 4 its ECHO (the FX page's SPACE and ECHO). The white keys are the layers: hold one and turn KNOB 1 (or SELECT) for its volume, KNOB 2 for its place, KNOB 3 for its reverb and KNOB 4 for its echo, tap one to mute it, tap it twice to solo it, hold one and press REC to clear it. A quick tap of PLAY still stops and starts |
 | hold PLAY longer | With LAYERS on: past about half a second the view's corners are marked, and the view stays when PLAY is let go, so PLAY needn't be held for any of the above. A tap of PLAY still stops and starts; hold PLAY again (it closes as the hold passes the same mark) or press any other button to close it |
 | hold PLAY, press OCT+ / OCT- / EDIT | SONG: OCT+ makes a part of the layers heard now (up to 16), OCT- takes the last part off, EDIT turns the song on and off. On, the parts play in order, round and round, each as long as its longest layer |
 | hold HOME | Silence everything, and show the battery on the white keys while you hold it: they light from the left, four keys a bar (a quarter lit is the last bar). On USB power a light sweeps across them, trailing off, again and again. The keys go back as soon as you let go. The same shows when the FM-1 starts: two seconds, or one sweep on USB power. On the last bar the screen says `BATTERY LOW`, again every five minutes until it's charged |
@@ -307,12 +334,13 @@ the same way: each run of step-write is a layer.
 
 Each layer keeps its own instrument, algorithm, four knobs, ENV and LFO, as they stood when its
 take ended. Record a bass on COZY, turn COZY into a pad and record over it: the bass stays a bass.
-Up to sixteen layers. Each layer has its own volume and place left to right, and starts at the ones it was played at;
-after that the instrument's volume no longer moves it (hold PLAY for the mixer). The FX page is the instrument's, and its layers share it: TONE
-is over the instrument's own sound, and ECHO and SPACE are how much of it goes to the one echo and the
+Up to sixteen layers. Each layer has its own volume, place left to right, reverb and echo, and starts at the ones it was played at;
+after that the instrument's volume and its FX page's ECHO and SPACE no longer move it (hold PLAY for the mixer). A layer recorded
+before layers had a reverb and echo of their own follows its instrument's until you turn them. TONE is over all of the instrument's
+sound, its layers too, and ECHO and SPACE are how much goes to the one echo and the
 one reverb that everything shares. Their repeats and their room are those of the largest ECHO and
 SPACE playing (unless MASTER FX sets the room), and TIME is the same for everyone. So a drum layer keeps its echo when you change to a
-dry lead, and turning the lead's ECHO up doesn't touch the drums'. The eight voices are shared by all the layers, and a step holds eight
+dry lead, and turning the lead's ECHO up doesn't touch the drums', even on the same instrument. The eight voices are shared by all the layers, and a step holds eight
 notes in all. With the ARP on, the loop records the notes the arpeggiator played.
 A loop is FREE or 1 to 128 bars (BARS on the SEQ page, FREE to start with) and holds 1,024 notes across all its layers; a note
 that doesn't fit says `LOOP FULL` on the screen instead of going missing. With LAYERS on and a loop
@@ -427,7 +455,7 @@ port/    other builds of the same core: host (pictures, WAVs), rfm1 (the browser
 tests/   the device app in fm1-base's host simulator, LAYERS, the knobs and two cores on the core alone, and the crash hunt
 ```
 
-- `./build.sh` builds `app/build/h1.fwsc`, a development build with identity `FM-1_48100`. It
+- `./build.sh` builds `app/build/h1.fwsc`, a development build with identity `FM-1_48200`. It
   needs JieLi's toolchain and the AC79 SDK (see `base/README.md`). `./build.sh --release X.Y.Z`
   builds the release package.
 - `sh tests/run_tests.sh` builds the device app for the host and runs `tests/basic.txt`, then

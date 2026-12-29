@@ -2,8 +2,8 @@
 """Renders the pictures for the README and the guide at jakehandy.com/h1.
 
 For every instrument in the build it writes docs/img/<name>.png (a still, 480 x 480) and
-docs/img/<name>.webp (a three-second loop of it being played, 240 x 240), plus a settings page
-still. Everything comes from the host renderer, so the pictures are the real firmware.
+docs/img/<name>.webp (a three-second loop of it being played, 240 x 240), plus stills of
+a settings page, the knob strip, a step pattern, CHORDS, the mixer and MASTER FX. Everything comes from the host renderer, so the pictures are the real firmware.
 
     python3 tools/guide_media.py                         # builds build/h1host first
     python3 tools/guide_media.py --site ../jakehandynew  # and copies everything into the site
@@ -85,6 +85,41 @@ def loop_script(i, frames_dir):
     return words
 
 
+def tap(b, after=200):
+    return ["btn", str(b), "1", "run", "50", "btn", str(b), "0", "run", str(after)]
+
+
+def screens(tmp):
+    """The screens that are nobody's own: CHORDS, the mixer and MASTER FX. Returns their names."""
+    FX, ARP, PLAY, REC = 0, 8, 10, 11            # (core/h1.h)
+    # CHORDS: hold ARP, then a few white keys over one another's strands
+    run(tmp, ["inst", "14", "run", "1500", "btn", str(ARP), "1", "run", "700", "btn", str(ARP), "0", "run", "1500",
+              "key", "7", "1", "run", "900", "key", "7", "0", "key", "12", "1", "run", "1500", "shot", "chords"])
+    # the mixer: four instruments, a layer each, then PLAY held until it stays, and one layer's key held
+    words = []
+    for inst, keys in ((4, (0, 7, 0, 12)), (7, (0, 0, 5, 3)), (14, (9, 12, 16, 14)), (2, (12, 16, 19, 21))):
+        words += ["inst", str(inst), "run", "1200"] + tap(REC)
+        for k in keys:
+            words += ["key", str(k), "1", "run", "240", "key", str(k), "0", "run", "240"]
+        words += tap(REC, 2500)
+    words += ["btn", str(PLAY), "1", "run", "900", "btn", str(PLAY), "0", "run", "1800"]
+    for key, vol, pan, rev, echo in ((2, -18, -6, 0, 0), (4, -8, 14, 20, 0), (6, -35, -18, 25, 12)):
+        words += ["key", str(key), "1", "run", "120"]
+        for knob, d in ((3, vol), (4, pan), (5, rev), (6, echo)):
+            for _ in range(abs(d)):
+                words += ["enc", str(knob), "1" if d > 0 else "-1", "run", "100"]   # (slowly: one unit a click)
+        if key != 6:
+            words += ["key", str(key), "0", "run", "120"]
+    run(tmp, words + ["run", "2200", "shot", "mixer"])
+    # MASTER FX: FX twice, and its knobs somewhere
+    words = ["inst", "14", "run", "1500"] + tap(FX) + tap(FX)
+    for knob, d in ((3, 35), (4, 60), (5, -15), (6, -12)):
+        for _ in range(abs(d)):
+            words += ["enc", str(knob), "1" if d > 0 else "-1", "run", "100"]   # (slowly: one unit a click)
+    run(tmp, words + ["run", "900", "shot", "masterfx"])
+    return ["chords", "mixer", "masterfx"]
+
+
 def main():
     for tool in ("ffmpeg", "convert"):
         if not shutil.which(tool):
@@ -125,7 +160,7 @@ def main():
         steps += ["btn", "11", "1", "run", "50", "btn", "11", "0", "btn", "10", "1", "run", "50", "btn", "10", "0",
                   "run", "1700", "shot", "step"]
         run(tmp, steps)
-        for s in ("page", "hud", "step"):
+        for s in ["page", "hud", "step"] + screens(tmp):
             subprocess.run(["convert", os.path.join(tmp, s + ".ppm"), "-filter", "Lanczos", "-resize", "200%",
                             os.path.join(OUT, s + ".png")], check=True)
     print("instruments:", ", ".join(names))

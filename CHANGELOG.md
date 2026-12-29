@@ -16,6 +16,14 @@ river that breaks on a beach. The keys light for what goes well next.
   tremolo, chorus, phaser or wah, DRIVE the amplifier.
 - ENV's SUSTAIN is the pedal: how long a note rings once let go, and how much the other strings sing with it.
 
+**The mixer** (hold PLAY, once the layer view): every layer has its own volume, place left to right, reverb and echo.
+- Hold a layer's white key and turn KNOB 1 to 4; with no key held they are LIVE's, what is played now. Tap a key to mute,
+  tap it twice to solo (it was a hold, which got in the way of the knobs), REC with it held clears.
+- A take keeps the four it was played with. The instrument's volume, ECHO and SPACE no longer move its recorded layers.
+
+**MASTER FX** (FX pressed twice, or SELECT past PLAY): REVERB over the whole mix, SIZE and DAMP of the room, and FILTER, one
+knob over everything. As it comes it does nothing.
+
 **ORBIT and HAUNT are gone**, to make room for CHORDS and MOCHI. Nothing saved by an earlier version
 loads: h1 starts as new after the update, the loop empty, and a slot stored before it loads as an empty one.
 
