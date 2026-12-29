@@ -169,7 +169,7 @@ int main(void)
     go(100);
     CHECK(loop_ticks() == 4u * 384u && eng_loop_quiet(), "PLAY at 3.9 bars: a 4-bar loop, stopped");
 
-    /* ---- over the loop, 1.6 bars from the bar of its first note: 2 bars, on up to them, twice over 4 ---- */
+    /* ---- over the loop, 1.6 bars from the bar of its first note: 2 bars, on up to them, once in the 4 ---- */
     tap(H1_BTN_PLAY);
     go(BAR / 2);
     tap(H1_BTN_REC);
@@ -180,7 +180,7 @@ int main(void)
     CHECK(eng_loop_taking(), "short of 2 bars: recording on");
     go(BAR / 2);
     CHECK(!eng_loop_taking() && playing() && loop_ticks() == 4u * 384u, "then a 4-bar loop, playing");
-    CHECK(count_of(NT(7)) == 2 && ordered(), "the 2-bar take twice over it");
+    CHECK(count_of(NT(7)) == 1 && ordered(), "the 2-bar take once in it");
 
     /* ---- past the loop's end: the loop repeated out under the take, ended at the nearest end ---- */
     tap(H1_BTN_PLAY);
@@ -199,10 +199,10 @@ int main(void)
     at = on_at(NT(9), 0);
     CHECK(at > 2100 - 20 && at < 2112 + 20, "the take's note where it was played");
     if (!(at > 2080 && at < 2132)) printf("  at %d\n", at);
-    CHECK(count_of(NT(0)) == 2 && count_of(NT(7)) == 4 && count_of(NT(1)) == 1, "the layers under it twice: the loop repeated out");
+    CHECK(count_of(NT(0)) == 2 && count_of(NT(7)) == 2 && count_of(NT(1)) == 1, "the layers under it twice: the loop repeated out");
     CHECK(ordered(), "the loop's notes in order of tick");
 
-    /* ---- 2 bars over 8, REC just past them: four times over the 8 ---- */
+    /* ---- 2 bars over 8, REC just past them: once, where they were played ---- */
     tap(H1_BTN_PLAY);
     tap(H1_BTN_PLAY);
     go(3000 - 40);
@@ -212,15 +212,15 @@ int main(void)
     go(6000 - 4200);
     note(14, 100);                               /* 3.0 */
     go(8100 - 6100);
-    note(16, 50);                                /* 4.05: after its 2 bars, so the start of the next */
+    note(16, 50);                                /* 4.05: after its 2 bars, and it stays there */
     go(150);
     tap(H1_BTN_REC);                             /* 4.1 */
     go(50);
     CHECK(!eng_loop_taking() && playing() && loop_ticks() == 8u * 384u, "2 bars over 8: the loop stays 8");
-    CHECK(count_of(NT(12)) == 4 && count_of(NT(14)) == 4, "the 2 bars four times over it");
+    CHECK(count_of(NT(12)) == 1 && count_of(NT(14)) == 1, "the 2 bars once in it");
     at = on_at(NT(16), &n);
-    CHECK(count_of(NT(16)) == 4 && at % 768 < 60, "the note after them at their start, four times");
-    if (!(at % 768 < 60)) printf("  at %d\n", at);
+    CHECK(count_of(NT(16)) == 1 && at >= 1536 && at < 1536 + 60, "the note after them where it was played, once");
+    if (!(at < 1536 + 60)) printf("  at %d\n", at);
     CHECK(ordered(), "the loop's notes in order of tick");
 
     /* ---- short of an end: recorded on up to it ---- */
@@ -235,7 +235,7 @@ int main(void)
     note(11, 100);
     go(1500);
     CHECK(!eng_loop_taking() && playing() && loop_ticks() == 16u * 384u, "at its end the take ends and it plays");
-    CHECK(count_of(NT(11)) == 1 && count_of(NT(9)) == 2 && count_of(NT(12)) == 8 && ordered(),
+    CHECK(count_of(NT(11)) == 1 && count_of(NT(9)) == 2 && count_of(NT(12)) == 2 && ordered(),
           "the note after REC in it; the 8 bars twice");
     tap(H1_BTN_PLAY);
     go(200);

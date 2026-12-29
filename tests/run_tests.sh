@@ -98,6 +98,10 @@ ASAN_OPTIONS=detect_leaks=0 build/h1clock
 "${CC:-cc}" -std=c99 -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
     core/*.c tests/free.c -o build/h1free -lm
 ASAN_OPTIONS=detect_leaks=0 build/h1free
+# the step pattern and the loop together, and TRACKS: a take where it was played, moved and repeated after
+"${CC:-cc}" -std=c99 -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
+    core/*.c tests/tracks.c -o build/h1tracks -lm
+ASAN_OPTIONS=detect_leaks=0 build/h1tracks
 # LFO SYNC: hold LFO, the phase on the tempo, saved
 "${CC:-cc}" -std=c99 -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
     core/*.c tests/lfosync.c -o build/h1lfosync -lm

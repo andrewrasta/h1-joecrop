@@ -8,10 +8,11 @@ without either fork's changes.
 ## What this fork adds
 
 <p>
-<img src="docs/img/mixer.png" width="200" alt="The mixer: a fader for each layer, LIVE at the right, and the four knobs of the layer held"> <img src="docs/img/masterfx.png" width="200" alt="MASTER FX: REVERB, SIZE, DAMP and FILTER"> <img src="docs/img/chords.png" width="200" alt="CHORDS: a chord as four strands of a river running down to a beach"> <img src="docs/img/mochi.png" width="200" alt="MOCHI: a cat playing a keyboard">
+<img src="docs/img/mixer.png" width="200" alt="The mixer: a fader for each layer, LIVE at the right, and the four knobs of the layer held"> <img src="docs/img/tracks.png" width="200" alt="TRACKS: a row for each layer along the loop, a take solid and its repeats in outline"> <img src="docs/img/masterfx.png" width="200" alt="MASTER FX: REVERB, SIZE, DAMP and FILTER"> <img src="docs/img/chords.png" width="200" alt="CHORDS: a chord as four strands of a river running down to a beach"> <img src="docs/img/mochi.png" width="200" alt="MOCHI: a cat playing a keyboard">
 </p>
 
 - **A mixer:** hold PLAY, and every recorded layer has its own volume, pan, reverb and echo. Hold a layer's white key and turn the four knobs; tap it to mute, tap it twice to solo. LIVE is what you're playing, and turning it down leaves your recordings alone
+- **TRACKS:** see where each recording sits in the loop, move it, nudge it, or have it repeat. A take stays where you played it, and a step pattern plays along with the loop. See [Tracks](#tracks)
 - **MASTER FX:** press FX twice for a reverb over the whole mix, the size and damping of its room, and a filter over everything. See [MASTER FX](#master-fx)
 - **Chords:** hold ARP and each white key plays a whole chord, with 26 sets of chords to choose from and the black keys to alter them. See [Chords](#chords)
 - **MOCHI, a new instrument:** electric pianos, a Rhodes and a Wurlitzer through their amps and pedals, and a grand, played by a cat
@@ -19,6 +20,8 @@ without either fork's changes.
 ### Changes from Robert-K's fork
 
 - **ORBIT and HAUNT are gone**, to make room for MOCHI and the chords, so there are fifteen instruments. Loops, slots and settings saved by an earlier version don't load
+- **A short take over a longer loop plays once, where you played it.** It used to repeat over the whole loop; TRACKS can still have it do that
+- **Steps and the loop play together** with LAYERS on. Changing between LOOP and STEP no longer stops the music
 - **Solo is a double tap.** Holding a layer's key only selects it for the knobs
 - **A recording keeps the sound it was played with.** An instrument's volume, echo and reverb no longer move the layers already recorded on it: the mixer does
 - **FX pressed again opens MASTER FX** instead of going home. A third press, or HOME, goes home
@@ -251,8 +254,8 @@ to a DAW. Hold both again to go back. It's never kept, so the FM-1 always starts
 | KNOB 1–4 | Home screen: the instrument's four live modulations. Settings page: its four columns |
 | SELECT | Home screen: tempo. Settings page: next page. Writing steps (REC on, stopped), on the home screen or the SEQ page: moves the cursor to any step, empty ones too |
 | FX SEL ENV LFO GLO ARP SEQ | Open that settings page. Press it again, or HOME, to go back (FX pressed again is [MASTER FX](#master-fx), and once more goes back). SELECT goes on past SEQ to the MIDI, SETUP, PLAY and MASTER FX pages. SEL, ENV and ARP open theirs as they come up, since they have more to do held |
-| REC / PLAY | Loop: REC arms a take, again closes it, again overdubs. PLAY stops and starts it (with LAYERS, on an armed take it starts the take there and then, over the loop if there is one), and the loop is kept through a power-off. Step: REC turns step-write on and off, PLAY runs the pattern |
-| EDIT | Pins the knob strip on the home screen. On a settings page: back home with the strip up. Writing steps, on the home screen or the SEQ page: leaves the step blank and moves on |
+| REC / PLAY | Loop: REC arms a take, again closes it, again overdubs. PLAY stops and starts it (with LAYERS, on an armed take it starts the take there and then, over the loop if there is one), and the loop is kept through a power-off. Step: REC turns step-write on and off, PLAY runs the pattern. With LAYERS on, PLAY starts and stops the loop and the pattern together |
+| EDIT | Pins the knob strip on the home screen. On a settings page: back home with the strip up. Writing steps, on the home screen or the SEQ page: leaves the step blank and moves on (with LAYERS on, for the instrument in hand only) |
 | OCT − / + | Octave, three each way. Keys held go with it, without playing again. Press both for the middle octave |
 | MASTER | Volume of the speaker and headphones (USB records at full level). A ring in the middle of the screen shows it while it turns, marked GLOBAL |
 | hold EDIT, turn MASTER or SELECT | Volume of the instrument in hand, as you play it: what is already recorded keeps its own (the mixer, hold PLAY). The same ring, marked INSTRUMENT. MASTER sets it to where the knob stands, SELECT moves it a step a click. Holding EDIT alone shows where it stands |
@@ -263,7 +266,7 @@ to a DAW. Hold both again to go back. It's never kept, so the FM-1 always starts
 | hold LFO | LFO FREE, SYNC, KEY and round, for the instrument in hand. SYNC: RATE is a note length, 8 bars to 1/32 (dotted and triplets too), at the tempo (MIDI clock's, with CLOCK IN), and the LFO starts from the top as the sequencer does. KEY: RATE in Hz as FREE, and a note played with none held starts the LFO from the top (legato notes leave it going). Switching takes RATE to the nearest speed |
 | SEQ + REC | LAYERS on and off (on by default): with it on, each take keeps its own instrument, algorithm and settings |
 | hold REC | Clear the loop or the pattern. With LAYERS on: clear the newest layer of the instrument in hand (`LAYER 3 CLEARED`), and each hold after the one before it, till none is left. Keep holding to three seconds and the screen asks `TAP REC: CLEAR ALL`: tap REC within three seconds to clear everything, or any other button to keep it |
-| hold PLAY | With LAYERS on: the mixer. A fader for each layer, and LIVE for what you play. KNOB 1 is LIVE's volume, KNOB 2 its place left to right, KNOB 3 its REVERB and KNOB 4 its ECHO (the FX page's SPACE and ECHO). The white keys are the layers: hold one and turn KNOB 1 (or SELECT) for its volume, KNOB 2 for its place, KNOB 3 for its reverb and KNOB 4 for its echo, tap one to mute it, tap it twice to solo it, hold one and press REC to clear it. A quick tap of PLAY still stops and starts |
+| hold PLAY | With LAYERS on: the mixer. A fader for each layer, and LIVE for what you play. KNOB 1 is LIVE's volume, KNOB 2 its place left to right, KNOB 3 its REVERB and KNOB 4 its ECHO (the FX page's SPACE and ECHO). The white keys are the layers: hold one and turn KNOB 1 for its volume, KNOB 2 for its place, KNOB 3 for its reverb and KNOB 4 for its echo, tap one to mute it, tap it twice to solo it, hold one and press REC to clear it. SELECT turns to [TRACKS](#tracks) and back. A quick tap of PLAY still stops and starts |
 | hold PLAY longer | With LAYERS on: past about half a second the view's corners are marked, and the view stays when PLAY is let go, so PLAY needn't be held for any of the above. A tap of PLAY still stops and starts; hold PLAY again (it closes as the hold passes the same mark) or press any other button to close it |
 | hold PLAY, press OCT+ / OCT- / EDIT | SONG: OCT+ makes a part of the layers heard now (up to 16), OCT- takes the last part off, EDIT turns the song on and off. On, the parts play in order, round and round, each as long as its longest layer |
 | hold HOME | Silence everything, and show the battery on the white keys while you hold it: they light from the left, four keys a bar (a quarter lit is the last bar). On USB power a light sweeps across them, trailing off, again and again. The keys go back as soon as you let go. The same shows when the FM-1 starts: two seconds, or one sweep on USB power. On the last bar the screen says `BATTERY LOW`, again every five minutes until it's charged |
@@ -321,7 +324,9 @@ that take is a new layer. Changing the instrument over a loop says `REC: NEW LAY
 says `LAYER 2`, `LAYER 3` and so on, and a dot for each layer sits by the loop's progress line. A
 take started over a stopped loop joins it, and nothing is erased until you hold REC. REC then PLAY
 starts the take at once, the loop playing under it. Steps work
-the same way: each run of step-write is a layer.
+the same way: each run of step-write is a layer, and the pattern plays along with the loop. Each
+instrument has its own sequence: the SEQ page, the keys' lights, SELECT and EDIT show and change the one of the instrument in
+hand, and the others play on untouched.
 
 Each layer keeps its own instrument, algorithm, four knobs, ENV and LFO, as they stood when its
 take ended. Record a bass on COZY, turn COZY into a pad and record over it: the bass stays a bass.
@@ -337,8 +342,8 @@ A loop is FREE or 1 to 128 bars (BARS on the SEQ page, FREE to start with) and h
 that doesn't fit says `LOOP FULL` on the screen instead of going missing. With LAYERS on and a loop
 recorded, BARS is the next take's length. Longer than the loop: the loop repeats itself out to it
 first, so a 2-bar drum take sits under the 8-bar chords you record next. Shorter: the take closes
-itself once it is that long and repeats over the whole loop, so a 2-bar pattern goes under a 16-bar
-melody without playing it eight times. The picture is
+itself once it is that long, counted from the bar of its first note, and plays once a loop, there. To have
+it repeat, see [Tracks](#tracks). The picture is
 the instrument in hand. With LAYERS off, everything recorded plays on the instrument in hand.
 The SEQ page's top line scrolls through the sequencer hotkeys and shows which way LAYERS is set.
 
@@ -351,15 +356,16 @@ With the metronome on (hold GLO: CLICK REC or ON) it counts while REC is armed, 
 ends stops at 128 bars.
 
 A FREE take over a loop that's there runs from the bar your first note is in (a note just before a bar
-line is that bar's pickup) to REC, and takes the nearest length that fits the loop: a part of it, or a
-whole number of it. Shorter, it repeats over the loop: 2 bars over an 8-bar loop play four times. Longer,
+line is that bar's pickup) to REC, in whole bars, and what you play stays where you play it: 2 bars from bar 5
+of an 8-bar loop are bars 5 and 6, once a loop. Longer than the loop,
 it doesn't come round onto itself: the loop repeats what was under it as the take goes on, so 8 or 12 bars
-of melody go over a 4-bar groove. As with a first take, REC a little late puts what you played after the
-end at the take's start, and REC a little early records on up to the end. On the step sequencer FREE is the longest pattern there's room for. With SONG
+of melody go over a 4-bar groove. REC a little early records on up to the end of the bar. While it records, a
+strip along the bottom shows the loop's bars and which ones the take fills, and at the end the screen says where it
+went (`BARS 5-6 ONCE`). On the step sequencer FREE is the longest pattern there's room for. With SONG
 on, a take over the loop is the loop's length.
 
 The loop is saved as soon as a take is closed, while it goes on playing, and comes back after a
-restart (power off a second or two after closing a take; a long loop takes a little longer). A loop
+restart (power off a few seconds after closing a take; a long loop with many voices playing takes longer). A loop
 left playing has room for dozens of takes this way (three, once it passes about 600 notes); stopping it
 with PLAY clears the space again. The
 instrument in hand and its knobs save once nothing is sounding. The step pattern and every instrument's settings save by themselves.
@@ -370,6 +376,28 @@ SETUP pages. SAVE + a white key stores all of it in that slot, SEL + the key loa
 clears the slot. A slot is a copy: what you change after loading one stays out of it until you store it again, and
 the slots are kept through a power-off. Loading sets the PLAY, MIDI and SETUP pages too, so MIDI's channel, CLOCK
 and MAX VOL come with the slot. Loading an empty slot starts from scratch.
+
+### Tracks
+
+Hold PLAY for the layer view and turn SELECT: the mixer becomes TRACKS, and back. Each layer is a row along
+the loop, with its bars numbered at the top: what you played is solid, its repeats are outlined, a step pattern shows
+its steps, and a muted layer is dim. The first free row is where REC puts the next take. Hold a layer's
+white key (the first is layer 1; the ninth and up show rows 9 to 16) and turn:
+
+| Knob | Setting | |
+|---|---|---|
+| 1 | START | The bar it starts on |
+| 2 | NUDGE | Earlier or later by sixteenths, up to eight each way |
+| 3 | PLAYS | ONCE a loop, EVERY so many bars, or REPEAT, over and over. It offers what the take's length leaves room for |
+
+Only what you played is moved; the repeats are made again from it, and ONCE takes them off. Tapping a key to
+mute, twice to solo, and REC with it held to clear work as in the mixer. A step pattern always repeats, so it has no START
+or PLAYS. While a take is recording nothing can be moved.
+
+**A new track:** with LAYERS on, every take is one. For chords over a step pattern: write the pattern, hold SEQ for LOOP
+(the pattern plays on), pick the instrument, press REC and play. REC again ends the take. The first take over a pattern makes a loop of the
+pattern's length, or longer if you play on, and PLAY then starts and stops both. BARS is separate for each:
+the pattern's length in STEP, the next take's in LOOP.
 
 **SONG** makes parts of the layers and plays them one after another. In the layer view (PLAY held),
 mute the layers a part should leave out and press OCT+: that is a part. Make up to sixteen, then press

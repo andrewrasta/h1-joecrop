@@ -92,7 +92,7 @@ int main(void)
     tap(H1_BTN_PLAY);
     go(200);
 
-    /* ---- BARS 2 over the 8-bar loop: the take closes itself after 2 bars and repeats ---- */
+    /* ---- BARS 2 over the 8-bar loop: the take closes itself after 2 bars, there once ---- */
     st.seq[1] = 1;
     inst(KOI);
     tap(H1_BTN_REC);
@@ -100,13 +100,13 @@ int main(void)
     go(500);
     note(14, 150);
     go(2 * 2000 + 1500);                         /* (2 bars at the tempo, and more: closed by then) */
-    CHECK(ons(3, &a, &b) == 2 * 4, "the 2-bar take on layer 3, repeated four times over 8 bars");
-    CHECK(b >= 6u * bar, "out to the loop's last 2 bars");
+    CHECK(ons(3, &a, &b) == 2, "the 2-bar take on layer 3, once");
+    CHECK(b < 2u * bar, "where it was played");
     CHECK(loop_ticks() == 8u * bar, "the loop stays 8 bars");
     CHECK(!h1_layers() || !eng_loop_taking(), "the take closed on its own");
     note(16, 150);
     go(300);
-    CHECK(ons(3, 0, 0) == 8, "a note after it is not recorded");
+    CHECK(ons(3, 0, 0) == 2, "a note after it is not recorded");
 
     /* ---- the PLAY page: CLOCK, MAX VOL, KEY VEL, TRANSP; LEDS SCALE ---- */
     tap(H1_BTN_PLAY);

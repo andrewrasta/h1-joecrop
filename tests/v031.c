@@ -2,7 +2,7 @@
  *
  *   ARP          a key held while the ARP is switched on still lets its note go (#56); HOLD ARP latches only
  *                while the ARP runs
- *   layer view   PLAY held with LAYERS: a white key mutes its layer, twice it solos it, held with SELECT its
+ *   layer view   PLAY held with LAYERS: a white key mutes its layer, twice it solos it, held with KNOB 1 its
  *                volume, with REC it is cleared (#55 #63); a quick tap of PLAY still stops
  *                held long and let go, the view stays until PLAY is held again or another button pressed
  *   layers       a layer's note starts on the layer's own knobs (TILT's BOUNCE, #52)
@@ -272,7 +272,7 @@ int main(void)
     h1_key(WHITE[0], 1);
     go(100);
     for (i = 0; i < 10; i++) {
-        h1_encoder(H1_ENC_SELECT, -1);           /* (a click at a time: no acceleration) */
+        h1_encoder(H1_ENC_K1, -1);               /* (a click at a time: no acceleration) */
         go(120);
     }
     h1_key(WHITE[0], 0);
@@ -280,7 +280,7 @@ int main(void)
     h1_button(H1_BTN_PLAY, 0);
     go(100);
     CHECK(!(st.layer[1].rsv[1] & LAY_SOLO), "twice again: solo off");
-    CHECK(st.layer[0].rsv[0] == 10 && !(st.layer[0].rsv[1] & LAY_MUTE), "a key held with SELECT: its volume, and no mute");
+    CHECK(st.layer[0].rsv[0] == 10 && !(st.layer[0].rsv[1] & LAY_MUTE), "a key held with KNOB 1: its volume, and no mute");
     CHECK(heard(5000) == 3u, "both heard again");
     {
         SeqInfo si;
@@ -329,13 +329,13 @@ int main(void)
     h1_key(WHITE[1], 1);
     go(100);
     for (int k = 0; k < 5; k++) {
-        h1_encoder(H1_ENC_SELECT, -1);
+        h1_encoder(H1_ENC_K1, -1);
         go(120);
     }
     h1_key(WHITE[1], 0);
     go(40);
     CHECK(!(st.layer[1].rsv[1] & LAY_MUTE) && st.layer[1].rsv[0] == i + 5,
-          "pinned: a key held with SELECT, its volume");
+          "pinned: a key held with KNOB 1, its volume");
     tap(H1_BTN_PLAY);
     go(200);
     {

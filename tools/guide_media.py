@@ -3,7 +3,7 @@
 
 For every instrument in the build it writes docs/img/<name>.png (a still, 480 x 480) and
 docs/img/<name>.webp (a three-second loop of it being played, 240 x 240), plus stills of
-a settings page, the knob strip, a step pattern, CHORDS, the mixer and MASTER FX. Everything comes from the host renderer, so the pictures are the real firmware.
+a settings page, the knob strip, a step pattern, CHORDS, the mixer, TRACKS and MASTER FX. Everything comes from the host renderer, so the pictures are the real firmware.
 
     python3 tools/guide_media.py                         # builds build/h1host first
     python3 tools/guide_media.py --site ../jakehandynew  # and copies everything into the site
@@ -90,7 +90,7 @@ def tap(b, after=200):
 
 
 def screens(tmp):
-    """The screens that are nobody's own: CHORDS, the mixer and MASTER FX. Returns their names."""
+    """The screens that are nobody's own: CHORDS, the mixer, TRACKS and MASTER FX. Returns their names."""
     FX, ARP, PLAY, REC = 0, 8, 10, 11            # (core/h1.h)
     # CHORDS: hold ARP, then a few white keys over one another's strands
     run(tmp, ["inst", "14", "run", "1500", "btn", str(ARP), "1", "run", "700", "btn", str(ARP), "0", "run", "1500",
@@ -111,13 +111,28 @@ def screens(tmp):
         if key != 6:
             words += ["key", str(key), "0", "run", "120"]
     run(tmp, words + ["run", "2200", "shot", "mixer"])
+    # TRACKS: a step pattern, a loop take of chords over it, then two short ones, one of them repeating
+    words = ["inst", "4", "run", "1200", "btn", "9", "1", "run", "700", "btn", "9", "0", "run", "200"] + tap(REC)
+    for k in (0, None, 12, 7, 0, None, 12, 14, 0, None, 12, 7, 0, 3, 12, 15):
+        words += tap(4, 60) if k is None else ["key", str(k), "1", "run", "60", "key", str(k), "0", "run", "60"]
+    words += tap(REC) + tap(PLAY, 900) + ["btn", "9", "1", "run", "700", "btn", "9", "0", "run", "200"]
+    for inst, wait, keys, ms in ((14, 200, (9, 5, 7, 4), 1500), (2, 2900, (12, 16, 19), 500), (7, 1200, (0, 0, 5), 400)):
+        words += ["inst", str(inst), "run", str(wait)] + tap(REC, 100)
+        for k in keys:
+            words += ["key", str(k), "1", "run", str(ms), "key", str(k), "0", "run", "240"]
+        words += tap(REC, 2500)
+    words += ["btn", str(PLAY), "1", "run", "900", "btn", str(PLAY), "0", "run", "1800", "enc", "0", "1", "run", "300"]
+    words += ["key", "4", "1", "run", "600"]
+    for _ in range(4):
+        words += ["enc", "5", "1", "run", "150"]
+    run(tmp, words + ["run", "900", "shot", "tracks"])
     # MASTER FX: FX twice, and its knobs somewhere
     words = ["inst", "14", "run", "1500"] + tap(FX) + tap(FX)
     for knob, d in ((3, 35), (4, 60), (5, -15), (6, -12)):
         for _ in range(abs(d)):
             words += ["enc", str(knob), "1" if d > 0 else "-1", "run", "100"]   # (slowly: one unit a click)
     run(tmp, words + ["run", "900", "shot", "masterfx"])
-    return ["chords", "mixer", "masterfx"]
+    return ["chords", "mixer", "tracks", "masterfx"]
 
 
 def main():

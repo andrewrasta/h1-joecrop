@@ -93,6 +93,7 @@ static void send_rest(void)
  * loop's and the interrupts' stacks that have never been used since the start. */
 #define US(t) ((t) / PLAT_TICKS_PER_US)
 static struct { uint32_t frames, draw, draw_max, send, send_max, since_ms; } pf;
+static volatile uint32_t load_pk;                /* the render's share of its block, percent: the peaks, let down slowly */
 static volatile uint32_t pf_blocks, pf_audio, pf_audio_max, pf_block_us = 5805u;
 static uint8_t pf_ask;
 
@@ -481,18 +482,41 @@ static void ring_drop(void)
 static int er_slot = -1;
 static uint32_t er_k;
 
+/* Each write holds everything up, the render too, while the flash programs it (interrupts off). With many voices
+ * playing there is little time to spare, and a page a frame then crackled and had the LEDs flicker. So the busier the
+ * render, the smaller the pieces and the further apart, each begun as a block has just been rendered: the most time
+ * there is until the next is due. 0: not in this frame. */
+static uint32_t ring_piece(void)
+{
+    static uint32_t rest;
+    uint32_t pk = load_pk, b = pf_blocks, t0 = plat_ticks24();
+    if (pk < 40u)
+        return RING_PAGE;
+    if (rest) {
+        rest--;
+        return 0;
+    }
+    rest = pk < 60u ? 2u : 3u;
+    while (pf_blocks == b && US(plat_ticks24() - t0) < 7000u)
+        ;
+    return pk < 60u ? RING_PAGE / 2u : RING_PAGE / 4u;
+}
+
 /* every frame: a page of a save under way, or a save begun, or (stopped and silent) a slot erased */
 static void ring_step(void)
 {
     int i;
     if (ring.to >= 0) {
+        uint32_t piece = ring_piece();
         uint32_t off = ring_off(ring.to) + ring.to_at, n = ring.len - ring.at;
+        if (!piece)
+            return;
         if (n) {
             static uint8_t page[RING_PAGE];      /* (a page copied out first: what is written is what the CRC
                                                   * covers, even where the engine's bytes move meanwhile) */
             uint32_t k;
-            if (n > RING_PAGE)
-                n = RING_PAGE;
+            if (n > piece)
+                n = piece;
             for (k = 0; k < n; k++)
                 page[k] = ring.at + k < ring_n1 ? ring_src[ring.at + k] : ring_song[ring.at + k - ring_n1];
             ring.crc = crc32_run(ring.crc, page, n);
@@ -726,7 +750,11 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 #endif
     }
     us = US(plat_ticks24() - t0);
-    h1_load((int)(us * 100u / (n * 1000000u / 44100u)));
+    {
+        uint32_t pct = us * 100u / (n * 1000000u / 44100u), pk = load_pk;
+        h1_load((int)pct);
+        load_pk = pct > pk ? pct : pk - (pk >> 5);
+    }
     pf_audio += us;
     pf_blocks++;
     if (us > pf_audio_max)
