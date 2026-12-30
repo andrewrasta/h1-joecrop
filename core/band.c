@@ -201,6 +201,7 @@ f32 band_trim(int inst)                          /* a chord on it, as loud again
     return (f32)T[imin(inst, 14)] * (1.0f / 64.0f);
 }
 int band_fresh(void) { return B.run && B.fresh; }
+int band_lay(void) { return B.lay; }
 int band_root(void) { return B.next ? (B.next - 1) % 12 : B.cue ? B.pc : -1; }
 int band_keys(int lay)
 {

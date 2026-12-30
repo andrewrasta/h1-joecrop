@@ -1519,6 +1519,7 @@ SMALL void h1_midi(uint8_t status, uint8_t d1, uint8_t d2)
         eng_post_note(0, d1 & 127, 0, 1);
     else if (type == 0xB0u && d1 == 123) {
         chords_stop();
+        chords_forget();
         eng_post(EV_PANIC, 1);                               /* (1: it came in over MIDI, and is not sent back) */
     } else if (type == 0xB0u && d1 >= 20 && d1 <= 23) {      /* CC 20-23: the four knobs */
         int was = KNOBS_NOW(st.inst)[d1 - 20];
@@ -1646,7 +1647,7 @@ static void play(void)
         for (idle = 2, i = 0; i < NSTEP; i++)
             if (st.steps[i][0])
                 idle = 1;
-    if (!chords_play(idle))
+    if (!chords_play(idle, (seq_running() || chords_running()) && !(seq.loop_state == LOOP_ARMED && st.seq[6] && st.seq[0] != SEQ_STEP)))
         eng_post(EV_PLAY, 0);
 }
 SMALL void h1_button(int btn, int down)
@@ -1985,6 +1986,7 @@ SMALL static APART void holds(void)
     if ((btn_held & (1u << H1_BTN_HOME)) && !btn_fired[H1_BTN_HOME] && now - btn_ms[H1_BTN_HOME] > 700u) {
         btn_fired[H1_BTN_HOME] = 1;
         chords_stop();
+        chords_forget();
         eng_post(EV_PANIC, 0);
         toast("HUSH", 0, 0, 0, -1);
         batt_shown = 1;
@@ -2367,6 +2369,7 @@ SMALL static void draw_hud(void)
     }
 }
 
+void ui_say(const char *s) { toast(s, 0, 0, 0, -1); }
 int ui_told(void) { return toast_s[0] && toast_t < 1.24f; }
 SMALL static void draw_toast(void)
 {

@@ -118,6 +118,8 @@ static struct {
     uint8_t home;                /* BAND started it: it goes on under any other instrument */
     uint8_t own;                 /* the chord that sounds is BAND's own (EV_PROG), not the hand's */
     uint8_t last;                /* the loop has it: it stops at the next bar line */
+    uint8_t back;                /* what PLAY stopped, and brings back (chords_play) */
+    uint8_t back_home, back_here;        /* it was BAND's; it is dropped as the instrument changes */
     uint8_t seen;                /* its drums have been heard to run: once they stop, so does it */
     int8_t oct;                  /* OCT, as it was when another instrument took it over */
     uint8_t alt;                 /* F# G# A# down now: MOD_ bits */
@@ -478,6 +480,9 @@ SMALL void chords_stop(void)
 /* another instrument is about to be in hand. BAND's progression goes on under it: what sounds is handed over (EV_INST) */
 SMALL int chords_kept(void)
 {
+    if (C.back_here)
+        C.back = 0;
+    C.back_here = 0;
     if (!C.run || !C.home) {
         chords_stop();
         return 0;
@@ -514,7 +519,7 @@ SMALL static void unpack(void)
 }
 SMALL void chords_init(void)
 {
-    C.on = C.hide = C.river = C.latched = C.crab = C.run = C.own = 0;
+    C.on = C.hide = C.river = C.latched = C.crab = C.run = C.own = C.back = 0;
     C.key = C.go = -1;
     C.pos = -1;
     C.alt = 0;
@@ -790,21 +795,49 @@ SMALL int chords_hold(int home)
     chords_toggle();
     return 1;
 }
-/* PLAY. A progression with nothing else going stops; with BAND in hand and nothing going it starts, at its first chord */
-SMALL int chords_play(int idle)
+/* PLAY. What it stops it brings back: BAND, with its progression from the first chord or without one, whatever is in hand by
+ * then, and a progression on the instrument it was on. Stopped with BAND itself in hand, going on to another is the end of
+ * it, and HUSH is anywhere (chords_forget). A progression with nothing else going stops here; with BAND in hand and nothing
+ * there at all it starts, at its first chord. */
+enum { NOTHING, THE_BAND, THE_CHORDS };
+SMALL void chords_forget(void) { C.back = NOTHING; }
+SMALL int chords_play(int idle, int stops)
 {
+    int back = C.back;
+    if (stops) {
+        C.back = C.run ? THE_CHORDS : band_running() && !band_lay() ? THE_BAND : NOTHING;      /* (a layer's band is the loop's to bring) */
+        C.back_home = C.run ? C.home : 1;
+        C.back_here = st.inst == I_BAND || !C.back_home;
+    } else if (idle)
+        C.back = NOTHING;
     if (C.run) {
         if (C.home)
             return 0;                            /* (its drums stop, and it with them) */
         chords_stop();
         return idle;
     }
-    if (idle < 2 || st.inst != I_BAND || !C.k[2])
+    if (!idle || stops)
         return 0;
-    C.pos = -1;
-    C.go = -1;
-    begin(0);
-    step_key(-1, 1, 100);
+    if (back == THE_CHORDS && (!C.k[2] || (!C.back_home && !chords_live())))
+        back = C.back_home ? THE_BAND : NOTHING;
+    if (back == NOTHING && idle == 2 && st.inst == I_BAND && C.k[2]) {
+        back = THE_CHORDS;
+        C.back_home = 1;
+        C.go_grp = 0;
+    }
+    if (back == NOTHING)
+        return 0;
+    if (C.back_home && st.inst != I_BAND)
+        ui_say(insts[I_BAND & (NINST - 1)]->name);
+    if (back == THE_BAND || idle == 1)
+        eng_post(EV_PLAY, C.back_home);
+    if (back == THE_CHORDS) {
+        C.pos = -1;
+        C.go = -1;
+        begin(C.go_grp);
+        C.home = C.back_home;
+        step_key(-1, 1, C.n ? EVN(C.n - 1)->vel : 100);
+    }
     return 1;
 }
 SMALL void chords_taken(void)
@@ -829,6 +862,7 @@ SMALL int chords_toggle(void)
 
 SMALL void chords_loaded(void)
 {
+    C.back = 0;
     let_go(1);
     C.run = 0;
     unpack();

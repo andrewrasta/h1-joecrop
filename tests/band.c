@@ -277,11 +277,12 @@ static void played(void)
     n = 0;
     tap(H1_BTN_PLAY);
     go(300);
-    CHECK(!n, "and doesn't bring them back");
+    CHECK(n && band_running(), "and PLAY again brings them back");
+    tap(H1_BTN_PLAY);
     inst(I_BAND);
     tap(H1_BTN_PLAY);
     go(50);
-    CHECK(band_running() && n, "but with BAND in hand it does, on the last chord");
+    CHECK(band_running(), "with BAND in hand too, on the last chord");
     hold(H1_BTN_HOME, 900);
     CHECK(!band_running() && !count(1, 1), "HOME held: quiet");
 
