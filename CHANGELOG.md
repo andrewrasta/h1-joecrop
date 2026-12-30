@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **What is hidden in the pictures makes no sound any more.** Five notes held on KOI brought out a frog that croaked over them, which
+  sounded like a fault. The frog, and the others on COZY, PIP, TURBO and TILT, still come out, in silence. EGGS on the SETUP page turns them off.
+
 ## 0.7.0
 
 Identity `FM-1_483000700`. It installs over 0.6.0.

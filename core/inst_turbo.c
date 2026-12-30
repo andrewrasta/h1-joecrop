@@ -260,7 +260,7 @@ SMALL static APART void mirror(const Vis *vis)
         if (fast > 14.0f && !cop_done && EGGS_ON) {         /* a dozen notes a second, kept up for a couple of seconds */
             cop_done = 1;
             cop = 1.0f;
-            eng_cue(CUE_TURBO);
+            eggs_out++;
         }
     }
     fast_t += vis->dt;

@@ -1074,7 +1074,7 @@ SMALL static void tilt_draw(const Vis *vis)
     else if (M.heat > 24.0f && EGGS_ON) {        /* hammered: TILT */
         M.tilt = 1.5f;
         M.heat = 0.0f;
-        eng_cue(CUE_TILT);
+        eggs_out++;
         M.sv[LEAN] = rng_next(vis->rng) & 1u ? 150.0f : -150.0f;
         for (i = 0; i < NBALL; i++)
             ball[i].vx += M.sv[LEAN];

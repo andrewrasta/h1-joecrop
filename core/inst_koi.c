@@ -490,7 +490,7 @@ SMALL static APART void frog_run(const Vis *vis)
         if (held >= 5 && !frog_done && frog <= 0.0f && EGGS_ON) {
             frog_done = 1;
             frog = 1.0f;
-            eng_cue(CUE_KOI);
+            eggs_out++;
         }
     }
     if (frog <= 0.0f)

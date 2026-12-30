@@ -904,82 +904,6 @@ static int click_at = -1;
 static f32 free_pos;                             /* the metronome's own bar, when nothing is running under it */
 static int free_on;
 
-/* ---- cues (internal.h): one at a time, a few segments each. A segment is a wave that slides from one
- * note to another while its level goes from one value to another; the noise takes its note as where it is
- * cut off. ------------------------------------------------------------------------------------------- */
-enum { CW_SIN, CW_SQR, CW_SAW, CW_NOISE, CW_CHOP = 4, CW_VIB = 8, CW_END = 255 };
-/* wave, from note, to note, hundredths of a second, level: from << 4 | to */
-static const uint8_t CUES[] = {
-    CW_SAW | CW_CHOP, 38, 38, 75, 0xEE, CW_SAW, 38, 33, 12, 0xE0, CW_END,                        /* TILT: the buzzer */
-    CW_SQR, 72, 72, 6, 0x99, CW_SQR, 76, 76, 6, 0x99, CW_SQR, 79, 79, 6, 0x99,                   /* PIP: one up */
-    CW_SQR, 84, 84, 6, 0x99, CW_SQR, 88, 88, 32, 0x90, CW_END,
-    CW_SQR, 69, 76, 28, 0x66, CW_SQR, 76, 69, 28, 0x66, CW_SQR, 69, 76, 28, 0x66,                /* TURBO: the siren */
-    CW_SQR, 76, 69, 28, 0x66, CW_SQR, 69, 76, 28, 0x64, CW_SQR, 76, 69, 44, 0x40, CW_END,
-    CW_NOISE, 112, 86, 9, 0xF6, CW_SIN, 98, 98, 5, 0xA3, CW_SIN, 105, 105, 5, 0x92,              /* COZY: the pot */
-    CW_SIN, 93, 93, 24, 0x80, CW_END,
-    CW_SQR | CW_CHOP, 45, 43, 13, 0xCC, CW_SQR, 43, 43, 7, 0x00,                                 /* KOI: the frog */
-    CW_SQR | CW_CHOP, 47, 44, 22, 0xD0, CW_END,
-};
-#define CUE_AMP 0.3f
-static const uint8_t *cue_p;                     /* the segment sounding, 0: none */
-static uint32_t cue_n, cue_count, cue_rng = 0xC0E5EEDu;
-static f32 cue_ph, cue_mod, cue_g, cue_lp;
-
-static APART void cue_start(int i)
-{
-    const uint8_t *p = CUES;
-    if (i >= NCUE)
-        return;
-    for (; i; i--) {
-        while (*p != CW_END)
-            p += 5;
-        p++;
-    }
-    cue_p = p;
-    cue_n = 0;
-    cue_count++;
-}
-uint32_t eng_cues(void) { return cue_count; }
-
-static APART void cue_block(f32 *L, f32 *R)
-{
-    const uint8_t *s = cue_p;
-    f32 len = (f32)s[3] * 0.01f * SR, u = (f32)cue_n / len, note = (f32)s[1] + (f32)((int)s[2] - (int)s[1]) * u;
-    f32 amp = ((f32)(s[4] >> 4) + (f32)((int)(s[4] & 15) - (int)(s[4] >> 4)) * u) * (CUE_AMP / 15.0f), inc, g = cue_g, ph = cue_ph, x;
-    int n, wave = s[0] & 3;
-    cue_mod = fractf(cue_mod + (s[0] & CW_VIB ? 9.0f : 32.0f) * (f32)CTRL * ISR);
-    if (s[0] & CW_VIB)
-        note += 1.5f * tsin(cue_mod);
-    if ((s[0] & CW_CHOP) && cue_mod > 0.5f)
-        amp *= 0.15f;
-    inc = mtof(note) * ISR;
-    if (wave == CW_NOISE) {                      /* (cut low, it is brought back up to be heard) */
-        inc = minf(1.0f, H1_TAU * inc);
-        amp *= minf(4.0f, rsqrtf(inc));
-    }
-    for (n = 0; n < CTRL; n++) {
-        g += (amp - g) * 0.02f;                  /* (no step in level is a click) */
-        if (wave == CW_NOISE) {
-            cue_lp += (noise_s(&cue_rng) - cue_lp) * inc;
-            x = cue_lp;
-        } else {
-            ph += inc;
-            if (ph >= 1.0f) ph -= 1.0f;
-            x = wave == CW_SIN ? tsin(ph) : (wave == CW_SQR ? (ph < 0.5f ? 0.6f : -0.6f) : ph * 1.4f - 0.7f);
-        }
-        x *= g;
-        L[n] += x;
-        R[n] += x;
-    }
-    cue_ph = ph;
-    cue_g = g;
-    cue_n += CTRL;
-    if ((f32)cue_n >= len) {
-        cue_n = 0;
-        cue_p = s[5] == CW_END ? 0 : s + 5;
-    }
-}
-
 /* ---- the metronome: a soft knock on the meter's beats, a little higher on the one ------------- */
 static int click_mode(void) { return st.seq[5] < 3 ? st.seq[5] : CLICK_REC; }
 
@@ -2874,8 +2798,7 @@ static void handle(uint32_t e)
                 break;
         }
         live_move(a & 127, (int)(e >> 16 & 127u), (int)(e >> 24 & 127u)); break;
-    case EV_PANIC: panic(a & 1); cue_p = 0; break;
-    case EV_CUE: cue_start(a); break;
+    case EV_PANIC: panic(a & 1); break;
     case EV_SUSTAIN: sustain(a & 1); break;
     case EV_CLEAR_LAY: clear_layer(a); break;
     case EV_PLACE: {                             /* a layer has moved: what of it the loop had sounding lets go, and it is */
@@ -3513,7 +3436,7 @@ static int voice_key(const Voice *v)
 
 /* ---- stems (USB audio's channels 3..10) --------------------------------------------------------
  * Four stereo stems beside the master, each an instrument after its post, its own volume and its TONE, before
- * what runs over the whole mix (the rumble filter, ECHO, SPACE, the metronome, the cue): 3-4, 5-6 and 7-8 are the
+ * what runs over the whole mix (the rumble filter, ECHO, SPACE, the metronome): 3-4, 5-6 and 7-8 are the
  * instruments of the recorded layers in the layer view's order, then the instrument in hand, one pair each; 9-10
  * everything else. Two layers on one instrument share its pair (an instrument's post runs over all its voices at
  * once). A layer no note is on any more (the loop cleared, the layers kept) takes none; a muted one keeps its
@@ -4144,8 +4067,6 @@ static void block(f32 *L, f32 *R)
         fx_tone(mfx_z, mfx[MFX_FILTER], L, R);
     }
 
-    if (cue_p)
-        cue_block(L, R);
     if (click_env > 0.001f) {
         for (n = 0; n < CTRL; n++) {
             f32 c;                               /* wood, not a beep: the pitch drops as it lands, and it is gone in a twentieth of a second */
@@ -4366,7 +4287,6 @@ SMALL void eng_init(uint32_t sample_rate)
     free_on = 0;
     click_at = -1;
     ev_r = ev_w;                                 /* (and whatever the panel had asked for is not done) */
-    cue_p = 0;
     pending_i = -1;
     fade_blocks = 0;
 }

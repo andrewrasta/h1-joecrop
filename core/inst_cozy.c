@@ -366,7 +366,7 @@ SMALL static APART void pot(const Vis *vis)
             pot_t = 1.0f;
             pot_done = 1;
             ear = 1.0f;
-            eng_cue(CUE_COZY);
+            eggs_out++;
         }
     }
     pot_t = maxf(0.0f, pot_t - vis->dt * 0.14f);

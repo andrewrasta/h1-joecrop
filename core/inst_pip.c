@@ -271,7 +271,7 @@ SMALL static APART void one_up(const Vis *vis)
             run_n = -1;
             up_t = 1.0f;
             hopv = -620.0f;
-            eng_cue(CUE_PIP);
+            eggs_out++;
         }
     }
     run_t += vis->dt;
