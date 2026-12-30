@@ -24,6 +24,7 @@ void h1_key(int key, int down);                  /* key 0 = F3 */
 /* A key with the velocity the port read from it (1..127; 0: none read). It plays at that velocity while PLAY's KEY
  * VEL is TOUCH, which h1_key_touch says: the port reads the keys' velocity only then. */
 void h1_key_vel(int key, int down, int vel);
+void h1_key37(int key37, int down, int vel);     /* SMK-37 37 keys: key37 0 = C3 .. 36 = C6, vel 1..127 */
 int h1_key_touch(void);
 void h1_button(int btn, int down);
 void h1_encoder(int enc, int detents);           /* + = clockwise */

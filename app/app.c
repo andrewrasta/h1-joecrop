@@ -176,6 +176,7 @@ static void usb_news(void)
         h1_midi(0xB0, 123, 0);
 }
 
+#if !PLAT_SMK37
 /* (lib/touch: a sensed key that bounces open is pressed again without a release) */
 static void keys_in(uint32_t keys)
 {
@@ -212,14 +213,123 @@ static void keys_in(uint32_t keys)
     }
     keys_was = (keys_was & sensed) | (keys & ~sensed);
 }
+#endif
 
 static void input(void)
 {
-    uint32_t keys = plat_keys(), btn = plat_buttons(), k;
+    uint32_t btn = plat_buttons(), k;
+#if PLAT_SMK37
+    static const uint8_t WK[16] = PLAT_WHITE_KEYS;
+    static uint64_t keys37_was;
+    static uint32_t pads_was;
+    static int pb_was, mod_init, mod_armed, mod_anchor, mod_was, ped_was = -1;
+    static uint8_t f_init, f_armed[4], f_anchor[4], f_last[4];
+    uint64_t keys37 = plat_keys37();
+    uint64_t retrig = plat_keys37_retrig();
+    uint32_t pads = plat_pads();
+    /* 1. All 37 velocity-sensitive piano keys (C3..C6) + retrig */
+    for (k = 0; k < 37u; k++) {
+        uint64_t bit = 1ull << k;
+        int down = (keys37 & bit) != 0;
+        if (((keys37 ^ keys37_was) & bit) != 0) {
+            h1_key37((int)k, down, down ? plat_key_vel((int)k) : 0);
+        } else if (down && (retrig & bit)) {
+            h1_key37((int)k, 0, 0);
+            h1_key37((int)k, 1, plat_key_vel((int)k));
+        }
+    }
+    keys37_was = keys37;
+    /* 2. All 16 velocity-sensitive RGB pads -> FM-1 white keys (B-SIDE, CHORDS, Mixer, 8 Save Slots, Drums!) */
+    for (k = 0; k < 16u; k++) {
+        uint32_t m = 1u << k;
+        if ((pads ^ pads_was) & m) {
+            int down = (pads & m) != 0;
+            int wk = WK[k];
+            if (down) {
+                int pv = plat_pad_vel((int)k);
+                h1_key_vel(wk, 1, pv > 0 ? pv : 110);
+            } else if (!(keys37 >> (wk + 5) & 1ull)) {
+                h1_key_vel(wk, 0, 0);
+            }
+        }
+    }
+    pads_was = pads;
+    /* 3. Physical 4 Faders -> Live Sound Knobs (CC 20..23, records into MOVES!) + Wheels & Sustain Pedal */
+    {
+        uint8_t ch = (uint8_t)(h1_midi_channel() ? (h1_midi_channel() - 1) & 15 : 0);
+        if (!f_init) {
+            for (k = 0; k < 4u; k++) {
+                int fv = plat_fader((int)k);
+                f_anchor[k] = f_last[k] = (uint8_t)(fv < 0 ? 0 : fv > 127 ? 127 : fv);
+                f_armed[k] = 0;
+            }
+            f_init = 1;
+        } else {
+            for (k = 0; k < 4u; k++) {
+                int fv = plat_fader((int)k);
+                if (fv < 0) fv = 0;
+                if (fv > 127) fv = 127;
+                if (!f_armed[k]) {
+                    int df = fv - (int)f_anchor[k];
+                    if (df >= 3 || df <= -3) f_armed[k] = 1;
+                    else continue;
+                }
+                if (fv != (int)f_last[k]) {
+                    f_last[k] = (uint8_t)fv;
+                    h1_midi((uint8_t)(0xB0u | ch), (uint8_t)(20u + k), (uint8_t)fv);
+                }
+            }
+        }
+        int pb = plat_wheel(PLAT_WHEEL_PITCH);
+        if (pb > -180 && pb < 180) pb = 0;
+        if (pb != pb_was) {
+            uint32_t v = (uint32_t)(pb + 8192);
+            if (v > 16383u) v = 16383u;
+            h1_midi((uint8_t)(0xE0u | ch), (uint8_t)(v & 0x7Fu), (uint8_t)((v >> 7) & 0x7Fu));
+            pb_was = pb;
+        }
+        int mod = plat_wheel(PLAT_WHEEL_MOD);
+        if (mod < 0) mod = 0;
+        if (mod > 127) mod = 127;
+        if (!mod_init) {
+            mod_anchor = mod_was = mod;
+            mod_armed = 0;
+            mod_init = 1;
+        } else {
+            if (!mod_armed && (mod - mod_anchor >= 3 || mod - mod_anchor <= -3))
+                mod_armed = 1;
+            if (mod_armed && mod != mod_was) {
+                h1_midi((uint8_t)(0xB0u | ch), 1u, (uint8_t)mod);
+                mod_was = mod;
+            }
+        }
+        int ped = plat_pedal() != 0;
+        if (ped != ped_was) {
+            h1_midi((uint8_t)(0xB0u | ch), 64u, ped ? 127u : 0u);
+            ped_was = ped;
+        }
+    }
+    /* 4. Buttons: 0..13 -> h1_button; SMK-37 top pad-bank buttons -> quick Instrument & Algorithm step */
+    for (k = 0; k < NB; k++) {
+        if (!((btn ^ btn_was) >> k & 1u))
+            continue;
+        int down = (int)(btn >> k & 1u);
+        if (k < H1_NBTN)
+            h1_button((int)k, down);
+        else if (down) {
+            if (k == B_LEFT) h1_encoder(H1_ENC_PRESET, -1);
+            else if (k == B_RIGHT) h1_encoder(H1_ENC_PRESET, 1);
+            else if (k == B_KBANK) h1_encoder(H1_ENC_ALGO, -1);
+            else if (k == B_FBANK) h1_encoder(H1_ENC_ALGO, 1);
+        }
+    }
+#else
+    uint32_t keys = plat_keys();
     keys_in(keys);
     for (k = 0; k < NB; k++)
         if ((btn ^ btn_was) >> k & 1u)
             h1_button((int)k, (int)(btn >> k & 1u));       /* B_* and H1_BTN_* are the same order */
+#endif
     for (k = 0; k < NE; k++) {
         int32_t d = plat_enc((int)k);                       /* EN_* and H1_ENC_* too */
         if (d)
@@ -295,6 +405,10 @@ static void midi_send(uint8_t status, uint8_t d1, uint8_t d2)
     int off = (status & 0xF0u) == 0x80u || (status == 0xB0u && d1 == 123u);
     if (off ? room > 0u : room > MIDI_SPARE)
         plat_midi_send(pkt, TO_USB);
+#if PLAT_SMK37
+    else
+        plat_midi_send(pkt, TO_TRS);                        /* standalone 3.5mm TRS MIDI OUT even without USB host */
+#endif
 }
 
 /* MIDI clock out: the core gives each pulse, start and stop the frame of the render it belongs to, and the
@@ -327,6 +441,10 @@ void app_tick(void)
             midi_send(cq[i].st, cq[i].d1, cq[i].d2);
         else if (plat_midi_out_room(TO_USB))
             plat_midi_send(0x0Fu | (uint32_t)cq[i].st << 8, TO_USB);
+#if PLAT_SMK37
+        else
+            plat_midi_send(0x0Fu | (uint32_t)cq[i].st << 8, TO_TRS);
+#endif
         cq_r++;
     }
 }
@@ -346,9 +464,15 @@ void app_tick(void)
  * Before this the loop was store object OBJ_LOOP: read once, when the ring holds none, then emptied once the ring
  * has the loop (it came back after another firmware had the ring's sectors, #71). */
 #define RING_SECT 5u                     /* sectors a slot */
+#if PLAT_SMK37
+#define RING_SLOTS 2u                    /* 2 x 5 sectors = 10 sectors (0xDA000..0xE3FFF), double-buffered in FL_DATA */
+#define RING_SLOT_BYTES (RING_SECT * 4096u)
+#define RING_BASE 0xDA000u               /* strictly inside FL_DATA (0xC2000..0xE9FFF), clear of OBJ_PANEL 0xE6000 */
+#else
 #define RING_SLOTS 4u
 #define RING_SLOT_BYTES (RING_SECT * 4096u)
 #define RING_BASE (0xDC000u - RING_SLOTS * RING_SLOT_BYTES)   /* 0xC8000: just under the panel's calibration */
+#endif
 #define RING_BODY 256u
 #define RING_MAGIC 0x524C3148u           /* "H1LR": a record */
 #define RING_DEAD 0x584C3148u            /* "H1LX": a save given up; its length says how far it got */
@@ -356,6 +480,9 @@ void app_tick(void)
 #define RING_FULL RING_SLOT_BYTES        /* (a slot's fill: no more records go in until it is erased) */
 typedef char loop_fits_a_slot[H1_LOOP_MAX + H1_SONG_MAX <= RING_SLOT_BYTES - RING_BODY ? 1 : -1];
 typedef char ring_in_the_data_area[RING_BASE >= PLAT_DATA_LO ? 1 : -1];
+#if PLAT_SMK37
+typedef char smk_ring_clear_of_panel[RING_BASE + RING_SLOTS * RING_SLOT_BYTES <= 0xE6000u ? 1 : -1];
+#endif
 
 static struct {
     int cur;                             /* the slot that holds the loop, -1 none */
@@ -368,7 +495,13 @@ static struct {
     uint32_t wait;                       /* frames the loop has been dirty: a save begins a moment after */
     uint32_t gen;                        /* h1_loop_gen when it began: h1_loop is the engine's own memory, so a
                                           * take recorded meanwhile moves its events, and that save is dropped */
-} ring = {-1, 0, 0, {RING_FULL, RING_FULL, RING_FULL, RING_FULL}, -1, 0, 0, 0, 0, 0, 0};
+} ring = {-1, 0, 0, {
+#if PLAT_SMK37
+    RING_FULL, RING_FULL
+#else
+    RING_FULL, RING_FULL, RING_FULL, RING_FULL
+#endif
+}, -1, 0, 0, 0, 0, 0, 0};
 #define RING_WAIT 20u                    /* (a third of a second: the save keeps clear of the take's own close) */
 static const uint8_t *ring_src;          /* the blob being written, as h1_loop gave it: it holds until a take
                                           * records again (then the loop is dirty again, and saved anew) */
@@ -605,9 +738,25 @@ static void ring_step(void)
 #define SLOT_SECT 6u
 #define SLOT_BYTES (SLOT_SECT * 4096u)
 #define SLOT_MAX (SLOT_BYTES - RING_BODY)
-typedef char slots_under_the_ring[SLOT_BASE + H1_NSLOT * SLOT_BYTES <= RING_BASE ? 1 : -1];
 typedef char everything_fits_a_slot[H1_LOOP_MAX + H1_SONG_MAX + PLAT_STORE_MAX <= SLOT_MAX ? 1 : -1];
+#if PLAT_SMK37
+/* All 8 Save Slots mapped safely inside SMK-37 writable flash (zero overlap with BTIF/USRTRIM 0xC0000-0xC1FFF,
+ * PLAT_OWNER 0xAF000, PLAT_STAGE 0xBB000-0xBFFFF, Ring 0xDA000-0xE3FFF, OBJ_PANEL 0xE6000, USR 0xF4000-0xFDFFF):
+ *   Slots 0..3: 0xC2000, 0xC8000, 0xCE000, 0xD4000  (24 sectors in FL_DATA, ends at 0xDA000 == RING_BASE)
+ *   Slots 4..6: 0x9D000, 0xA3000, 0xA9000           (18 sectors in FL_XDATA0 + FL_XDATA1, ends at 0xAF000 == PLAT_OWNER)
+ *   Slot  7:    0xB0000                             ( 6 sectors in FL_XDATA1 above PLAT_OWNER, ends at 0xB6000 < PLAT_STAGE_LO) */
+static const uint32_t SMK_SLOT_OFF[H1_NSLOT] = {
+    0xC2000u, 0xC8000u, 0xCE000u, 0xD4000u,
+    0x9D000u, 0xA3000u, 0xA9000u, 0xB0000u
+};
+typedef char smk_slots_fit_data[0xC2000u + 4u * SLOT_BYTES <= RING_BASE ? 1 : -1];
+typedef char smk_slots_below_owner[0x9D000u + 3u * SLOT_BYTES <= PLAT_OWNER ? 1 : -1];
+typedef char smk_slot7_clear[0xB0000u >= PLAT_OWNER + 0x1000u && 0xB0000u + SLOT_BYTES <= PLAT_STAGE_LO ? 1 : -1];
+static uint32_t slot_off(int i) { return (i >= 0 && i < H1_NSLOT) ? SMK_SLOT_OFF[i] : 0u; }
+#else
+typedef char slots_under_the_ring[SLOT_BASE + H1_NSLOT * SLOT_BYTES <= RING_BASE ? 1 : -1];
 static uint32_t slot_off(int i) { return SLOT_BASE + (uint32_t)i * SLOT_BYTES; }
+#endif
 static uint32_t slots_used(void)
 {
     uint32_t m = 0;
@@ -875,10 +1024,27 @@ void app_frame(void)
     if (US(t2 - t1) > pf.send_max) pf.send_max = US(t2 - t1);
     {
         uint32_t b = h1_button_leds(), k = h1_key_leds(), play = 1u << B_PLAY, dim = ((1u << NB) - 1u) & ~b;
+        uint32_t kdim = h1_key_dim() & ~k, kmid = h1_key_mid() & ~k;
         b = (b & ~play) | (b & play ? LED_PLAY_GREEN : 0u);
         dim = (dim & ~play) | (dim & play ? LED_PLAY_GREEN : 0u);
-        plat_lights(b, k, dim, h1_key_dim() & ~k, 2);
-        plat_lights_mid(h1_button_mid() & ~b, h1_key_mid() & ~k);
+        plat_lights(b, k, dim, kdim, 2);
+        plat_lights_mid(h1_button_mid() & ~b, kmid);
+#if PLAT_SMK37
+        /* Mirror h1's 16 white-key LEDs (B-SIDE, CHORDS suggestions, Mixer layers, 8 Save Slots, Battery) onto 16 RGB Pads */
+        static const uint8_t WK[16] = PLAT_WHITE_KEYS;
+        int rec = (b >> B_REC & 1u) != 0u;
+        for (uint32_t p = 0; p < 16u; p++) {
+            uint32_t m = 1u << WK[p];
+            uint32_t rgb = 0u;
+            if (k & m)
+                rgb = rec ? 0xFF2828u : 0x38F0FFu;
+            else if (kmid & m)
+                rgb = 0xFF9820u;
+            else if (kdim & m)
+                rgb = 0x183044u;
+            plat_pad_rgb((int)p, rgb);
+        }
+#endif
     }
     speak();
     /* the state's save erases flash, which stalls the sound for a moment: only when nothing is sounding. The

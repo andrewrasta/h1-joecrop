@@ -4,6 +4,9 @@
 #include "plat.h"
 
 #define APP_NAME "h1"
+#if PLAT_SMK37
+#define APP_DATA_FAMILY "H1JOE"          /* separate flash owner tag from h1 0.4.0 so incompatible slots reset cleanly */
+#endif
 #define APP_GAIN(m) app_gain(m)          /* MASTER after the USB recording's tap: h1's curve, MAX VOL and the held volume */
 uint32_t app_gain(uint32_t m);
 #define APP_SPLASH                       /* no paper splash: the screen stays the bezel's black until the */
@@ -14,7 +17,9 @@ void app_splash(void);                   /* instrument comes up */
 #define APP_CANVAS_PX (240u * 48u)
 #define APP_BLOCK 256u                   /* frames per audio block: 5.8 ms */
 #define APP_USB_HOST_NAME                /* the USB host reads a keyboard's name, to show when it connects */
-#define APP_TOUCH                        /* the keys' velocity, for PLAY's KEY VEL TOUCH (lib/touch) */
+#if !PLAT_SMK37
+#define APP_TOUCH                        /* the keys' velocity, for PLAY's KEY VEL TOUCH (lib/touch, FM-1 only) */
+#endif
 #define APP_TICK                         /* MIDI clock out, sent on time */
 void app_tick(void);
 /* the platform's MIDI ring drops song position (F2): CLOCK IN takes it from USB's packets as they come */
@@ -28,7 +33,13 @@ void app_midi_raw(uint32_t pkt);
  * (0x97000..0xDFFFF): nowhere near the boot loader, the app, the panel's calibration (0xDC000) or the
  * update's staging (0xE0000 up). The numbers are written in the records: never renumber them. */
 enum { OBJ_STATE, OBJ_PANEL, OBJ_LOOP, OBJ_NOBJ };
+#if PLAT_SMK37
+/* SMK-37 safe store map: OBJ_STATE at FL_GLOB (0xEB000), OBJ_PANEL & OBJ_LOOP at top of FL_DATA (0xE6000/0xE8000),
+ * leaving 0xC2000..0xE3FFF (34 sectors) for Slots 0-3 + 2-slot Loop Ring and XDATA0/XDATA1 for Slots 4-7! */
+#define APP_STORE_MAP {0xEB000u, 0xE6000u, 0xE8000u}
+#else
 #define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xDE000u}
+#endif
 
 #ifdef PLAT_HOST                         /* the host simulator's script: "badstart" (app.c) */
 #define APP_HOST_CMD

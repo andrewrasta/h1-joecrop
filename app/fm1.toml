@@ -1,8 +1,8 @@
 # h1's build settings for fm1-base's tools/build.py (../build.sh runs it; the keys are explained at its top)
-name = "h1"                    # names the build's files: app/build/h1.fwsc, h1-X.Y.Z.fwsc
-id_prefix = "FM-1_483"         # this fork's own package identity, apart from upstream h1's FM-1_481 and Robert-K's FM-1_482: dev builds FM-1_48300, releases FM-1_483XXYYZZ
+name = "h1-joecrop"            # names the build's files: app/build/h1-joecrop-smk37-X.Y.Z.fwsc
+id_prefix = "FM-1_9"           # 1-digit prefix so SMK-37 Elite_9000901 fits within the 20-byte package identity
 usb_manufacturer = "h1"
-usb_product = "h1 FM-1"
+usb_product = "h1-joecrop SMK-37"
 # the core is the DSP and the drawing: separate units at -O2
 o2 = ["../core/*.c"]
 o2_cflags = ["-DH1_DEVICE=1"]
@@ -47,7 +47,7 @@ usb_serial = true
 # The M-VAVE panel's own ST7789V settings after the reset (porch, gate voltages, VCOM, supplies, 60 Hz, gammas):
 # newer FM-1s (the FM-1/M-VAVE logo under the screen) show washed-out colours, no reds or a blank screen without
 # them. app.c then sends M-VAVE's own sequence once more, in its order, and slows the panel's clock on those units.
-lcd_panel = true
+lcd_panel = false
 # firmware.json, for firmware hubs (base/docs/FIRMWARE-JSON.md): the build writes it from these
 # the name people see on a listing; name above stays "h1" (file names, id, USB names)
 title = "handy-1 (h1), joecrop fork"

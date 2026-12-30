@@ -189,6 +189,8 @@ static uint32_t enc_ms[H1_NENC];
 static uint8_t key_note[H1_NKEYS];
 static uint8_t key_down[H1_NKEYS];
 static uint8_t key_vel[H1_NKEYS];
+static uint8_t key37_note[37];
+static uint8_t key37_down[37];
 static uint32_t btn_held;
 static uint32_t btn_ms[H1_NBTN];
 static uint8_t btn_fired[H1_NBTN];
@@ -1492,6 +1494,28 @@ SMALL void h1_key_vel(int key, int down, int vel)
 }
 
 void h1_key(int key, int down) { h1_key_vel(key, down, 0); }
+
+SMALL void h1_key37(int key37, int down, int vel)
+{
+    if (key37 < 0 || key37 >= 37)
+        return;
+    if (key37 >= 5 && key37 < 5 + H1_NKEYS) {
+        h1_key_vel(key37 - 5, down, vel);
+        return;
+    }
+    if (down) {
+        int note = iclamp(scale_snap(48 + key37 + 12 * st.octave) + opt[OPT_TRANS] - TRANS_MID, 0, 127);
+        int v = opt[OPT_KEYVEL] ? KEYVEL[opt[OPT_KEYVEL] - 1] : (vel > 0 ? imin(vel, 127) : 127);
+        if (key37_down[key37])
+            return;
+        key37_down[key37] = 1;
+        key37_note[key37] = (uint8_t)note;
+        eng_post_note(1, note, v, 0);
+    } else if (key37_down[key37]) {
+        key37_down[key37] = 0;
+        eng_post(EV_NOTE_OFF, key37_note[key37]);
+    }
+}
 
 SMALL void h1_midi(uint8_t status, uint8_t d1, uint8_t d2)
 {
