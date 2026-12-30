@@ -15,9 +15,9 @@ without either fork's changes.
 - **TRACKS:** see where each recording sits in the loop, move it, nudge it, or have it repeat. A take stays where you played it, and a step pattern plays along with the loop. See [Tracks](#tracks)
 - **Recorded knobs:** turn a sound knob while you record and it plays back with the layer; fade a layer's volume the same way. The MOVES screen shows every line of a layer, and clears them. See [Moves](#moves)
 - **MASTER FX:** press FX twice for a reverb over the whole mix, the size and damping of its room, and a filter over everything. See [MASTER FX](#master-fx)
-- **Chords:** hold ARP and each white key plays a whole chord, with 26 sets of chords to choose from and the black keys to alter them. See [Chords](#chords)
-- **B-SIDE, a new instrument:** one key is a whole chord, with drums and a bass that follow it, on two record players, in thirteen styles, the chords on any instrument. They play on while you solo on another instrument. See [B-side](#b-side)
-- **MOCHI, a new instrument:** electric pianos, a Rhodes and a Wurlitzer through their amps and pedals, and a grand, played by a cat
+- **Chords:** hold ARP and each white key plays a whole chord, with 20 sets of chords to choose from, the black keys to alter them, and seventeen progressions that play by themselves, voiced as a hand would. See [Chords](#chords)
+- **B-SIDE, a new instrument:** one key is a whole chord, with drums and a bass that follow it, on two record players, in thirteen styles, the chords on any instrument. They play on, with a progression if you like, while you solo on another instrument. See [B-side](#b-side)
+- **MOCHI, a new instrument:** electric pianos, a Rhodes and a Wurlitzer through their amps and pedals, played by a cat
 
 ### Changes from Robert-K's fork
 
@@ -89,7 +89,7 @@ knobs and algorithms, the settings pages, loop and step recording, and FAQs.
 | **TURBO** | eighties synths, a little tape-warped | CHORUS, TAPE, GLARE, DRIVE |
 | **TILT** | electronic drum kits, 8-bit first, on a pinball table that is a drum kit: the kick is the flippers, the snare and toms are the bumpers, the crash fires the plunger | TUNE, DECAY, BOUNCE, BITS |
 | **PLUNK** | drum kits of recorded hits: gong, bells, darbuka, congas, timpani, anvil; a steel tongue drum in the grass of a garden in the rain, by a stone lantern | TUNE, DECAY, WIND, STORM |
-| **MOCHI** | electric pianos, a Rhodes and a Wurlitzer through their amps and pedals, and a grand; ENV's SUSTAIN is the pedal. A cat plays every note on its own key | BARK, BELL, MOTION, DRIVE |
+| **MOCHI** | electric pianos, a Rhodes and a Wurlitzer through their amps and pedals; ENV's SUSTAIN is the pedal. A cat plays every note on its own key | BARK, BELL, MOTION, DRIVE |
 | **B-SIDE** | a backing band from one key: a chord on the instrument you choose, and drums and a bass that follow it, on two record players. Its algorithms are its thirteen styles. See [B-side](#b-side) | DRUMS, BASS, KEYS, BUSY |
 
 <p>
@@ -264,7 +264,7 @@ to a DAW. Hold both again to go back. It's never kept, so the FM-1 always starts
 | hold EDIT, turn MASTER or SELECT | Volume of the instrument in hand, as you play it: what is already recorded keeps its own (the mixer, hold PLAY). The same ring, marked INSTRUMENT. MASTER sets it to where the knob stands, SELECT moves it a step a click. Holding EDIT alone shows where it stands |
 | hold EDIT, tap the first key | Tap tempo. While EDIT is held the tempo is shown under the ring (`120 BPM`), flashing on the beat, and the first key (F3) pulses with it; tap that key and TEMPO follows from the second tap (the last four taps' average; a pause of two seconds starts again). Stopped, the beat starts at your tap. With CLOCK IN the outside clock has the tempo: it says `CLOCK IN` and the taps change nothing |
 | hold SEQ | Swap LOOP and STEP |
-| hold ARP | CHORDS on and off (`CHORDS ON`): a white key plays a chord. The ARP button stays lit while it's on. See [Chords](#chords) |
+| hold ARP | CHORDS on and off (`CHORDS ON`): a white key plays a chord. The ARP button stays lit while it's on. On B-SIDE, whose keys are always chords, it opens their screen and goes back to the records. See [Chords](#chords) |
 | hold GLO | Metronome: CLICK REC, CLICK ON, CLICK OFF |
 | hold LFO | LFO FREE, SYNC, KEY and round, for the instrument in hand. SYNC: RATE is a note length, 8 bars to 1/32 (dotted and triplets too), at the tempo (MIDI clock's, with CLOCK IN), and the LFO starts from the top as the sequencer does. KEY: RATE in Hz as FREE, and a note played with none held starts the LFO from the top (legato notes leave it going). Switching takes RATE to the nearest speed |
 | SEQ + REC | LAYERS on and off (on by default): with it on, each take keeps its own instrument, algorithm and settings |
@@ -462,26 +462,62 @@ brightest is the first choice, and the names are on the right of the screen.
 | A# | Suspended |
 | KNOB 1, COLOR | What each chord is made of: POWER, TRIADS, SUS 2, SUS 4, ADD 9, SIXTHS, SEVENTHS, SHELLS, NINTHS, ELEVENTHS, FOURTHS, FIFTHS, SLASH. SLASH is the chord a fifth up over the key's own bass: in C the F key is C/F, the C key G/C, the G key Dm/G. The bass stays lowest in every SPREAD, and F#, G# and A# change the chord over it |
 | KNOB 2, SPREAD | How the four notes are laid out, the same way on every key: CLOSE, 1ST INV, 2ND INV, DROP 2, DROP 3, OPEN (where it starts), WIDE, LOW ROOT. A chord you hold takes the new shape as you turn |
-| KNOB 3, STRUM | All at once, up to a slow roll |
-| KNOB 4, SET | Which seven chords the white keys play, and in what order they go |
+| KNOB 3, PROG | The order they go in. On FREE you play them; on any other one key starts a progression that plays itself (below) |
+| KNOB 4, SET | Which seven chords the white keys play |
+| ARP page, KNOB 4, STRUM | All at once, up to a slow roll. One setting for every instrument. It is there while the arpeggiator's MODE is OFF; with it on, the knob is GATE again |
 | HOME | The river, or the instrument's own picture, where the four knobs are the instrument's again. The chords stay on |
 
 Every black key is a tap over the white key you hold: the chord changes and goes on sounding until you let go of the
 white key. Tap F#, G# or A# again to undo it, or C# to undo them all; C# goes back a chord once there is nothing to undo.
 You can also hold F#, G# or A# while you press a white key. With HOLD on, tap them over the chord it keeps.
 
-**The sets.** Each is seven chords and the order they're often played in, which the brightest key and D# follow.
-Play something else and the order goes on from wherever that is in it.
+<img src="docs/img/prog.png" width="200" alt="A progression playing itself on B-SIDE: its four chords in a row at the bottom, a box round the one that sounds">
+
+**Progressions.** Turn PROG off FREE and tap a white key: the progression starts from that chord and goes on by one every
+bar, with no key held. The row at the bottom shows four bars of it, with a box round the chord that sounds. Tap another key to
+jump there, D# and C# to step on and back, and F#, G# or A# to change the chord that sounds. PLAY stops it, and so do
+HUSH and PROG on FREE.
+
+- **OWN** is the set's own usual order
+- The others go with any set: I-V-VI-IV is C G Am F on MAJOR and C Gm Am F on MIXOLYDIAN
+
+| PROG | On MAJOR, in C | Heard in |
+|---|---|---|
+| I-V-VI-IV | C G Am F | pop anthems |
+| II-V-I | Dm G C C | jazz |
+| 50S | C Am F G | doo-wop |
+| CANON | C G Am Em F C F G | Pachelbel, ballads |
+| 12 BAR | C C C C F F C C G F C G | blues, rock and roll. Try it on BLUES |
+| ROYAL ROAD | F G Em Am | J-pop |
+| VI-IV-I-V | Am F C G | darker pop, dance |
+| IV-I-V-VI | F C G Am | pop that never quite lands |
+| I-IV-VI-V | C F Am G | pop, indie |
+| I-VI-II-V | C Am Dm G | swing, the jazz turnaround |
+| VI-IV-V-I | Am F G C | dance, J-pop |
+| I-III-IV-V | C Em F G | soul, ballads |
+| I-IV-V-IV | C F G F | garage rock, Latin rock |
+| VI-V-IV-V | Am G F G | rock in a minor key |
+| IV-III-VI-I | F Em Am C | neo-soul, lo-fi |
+| 8 BAR | C G F F C G C G | the shorter blues. Try it on BLUES |
+| AUTUMN | Dm G C F Bm-5 Em Am Am | jazz ballads, round the circle of fifths |
+
+Its chords are voiced the way a hand moves: notes two chords share stay where they are and the others go to the nearest,
+instead of the whole shape sliding up and down the keys. SPREAD still says how open the shape is. On B-SIDE the bass has the root,
+so the chord turns over freely; elsewhere the root stays at the bottom. On FREE a key gives the same shape over its own root as ever.
+
+Record one and the loop has it: when the take closes, the progression stops and the loop plays its chords.
+
+**The sets.** Each is seven chords and the order they're often played in, which the brightest key and D# follow, unless PROG
+has another. Play something else and the order goes on from wherever that is in it.
 
 - **Modes:** MAJOR (KEYS' SCALE on MINOR or DORIAN changes this one; it has no order, so D# takes what goes best),
   DORIAN, MIXOLYDIAN, PHRYGIAN, LYDIAN
 - **Darker:** BORROWED, ANDALUSIAN, III SURPRISE, DIM DESCENT, CHOPIN
 - **Jazz:** CIRCLE, SECONDARY, TRITONE, ALTERED, COLTRANE, GOSPEL
 - **Moving:** MEDIANTS, OMNIBUS, CHROMATIC BASS, BLUES
-- **Songs:** I-V-VI-IV, II-V-I, 50S, CANON, 12 BAR, ROYAL ROAD
 
 Where a set follows a scale, a sixth, ninth or eleventh that isn't in the scale is left out and that chord is a
-plainer one. The four knobs are saved with everything else, and in the slots; h1 always starts with CHORDS off.
+plainer one. The four knobs and STRUM are saved with everything else, and in the slots; h1 always starts with CHORDS off.
 
 ARP, HOLD, the loop, LAYERS and MIDI out get the chord's notes as if you had played them. A take keeps a chord
 together: it snaps as one, with its strum as you played it. A chord is four of the eight voices, so a looped
@@ -496,7 +532,9 @@ over MIDI are played as they are.
 players: the drums on the left, the bass on the right. The bass goes to each new chord as you play it, and the band
 plays on when you let go. One turn of a record is a bar, and each mark sounds as it comes to the needle.
 
-Turn PRESETS to another instrument and the band keeps going, so you can play over it.
+Turn PRESETS to another instrument and the band keeps going, so you can play over it. For the chords to go on too, hold ARP,
+turn PROG to a [progression](#chords) and tap a key: the band and its chords play themselves, a chord a bar, while you solo
+on anything. The octave keys are then the solo's.
 
 | Control | What it does |
 |---|---|
@@ -505,14 +543,13 @@ Turn PRESETS to another instrument and the band keeps going, so you can play ove
 | KNOB 3, KEYS | The instrument that plays the chords: MOCHI, COZY, KOI, TIDE, PIP, URCHIN, TWANG, LAVA, KNOT, INK, BARD, TURBO. Each click is the next one, and it goes round |
 | KNOB 4, BUSY | How much the drums and the bass play, from the bare beat up |
 | OCT − and OCT + | The chords' octave |
-| PLAY | Stops the band, from any instrument. With B-SIDE in hand it starts it again |
-| HOME | The chords' river, where the knobs are COLOR, SPREAD, STRUM and SET. HOME again: the records |
+| PLAY | Stops the band and its progression, from any instrument. With B-SIDE in hand it starts it again: with a progression on PROG and nothing recorded, from its first chord |
+| Hold ARP, or HOME | The chords' river, where the knobs are COLOR, SPREAD, PROG and SET. Again: the records. The ARP page's KNOB 4 is STRUM |
 
 The chords sound the way you left the instrument on KEYS: its algorithm, its knobs, its volume. ENV, LFO and FX in
 B-SIDE are that instrument's too, so turning them there changes it everywhere.
 
-The white keys are the chords of [CHORDS](#chords), and the black keys do what they do there. ARP held does nothing
-here: the keys are always chords. SPREAD keeps the root at the bottom.
+The white keys are the chords of [CHORDS](#chords), and the black keys do what they do there. On FREE, SPREAD keeps the root at the bottom.
 
 A loop records the chords, and the drums and bass come along with them each time round. If the band is not playing yet,
 the take's first bar starts with your first chord. Its layer keeps the style, the KEYS and the other knobs it was played
@@ -522,7 +559,8 @@ themselves aren't recorded or sent out over MIDI.
 
 The drums are BONK, and the bass is TWANG, URCHIN or LAVA by the style, with the settings those instruments have now.
 A chord is four of the eight voices and the drums and bass take up to four, and they leave a chord that rings on
-alone. Playing over the band may still cut a note short.
+alone. When you play over them they make room: a melody leaves the chord whole, and for two or three notes at once the chord
+gives up its fifth and the drums and bass keep to two voices. With many heavy sounds at once there are fewer voices to share.
 
 **On a Mac,** `tools/play_mac.sh` builds h1 as a window and starts it, with sound, to play from the keyboard.
 
@@ -565,7 +603,7 @@ fm1-browser-simulator, to the guide site.
 
 ## Licence
 
-h1 is [MIT](LICENSE). The recordings BARD, TWANG and PLUNK are built on are public domain (CC0); [docs/SAMPLES.md](docs/SAMPLES.md) credits each one. MOCHI's GRAND is measured from a CC0 recording, and its electric pianos are fitted to jRhodes3d by Jeffrey Learman (CC BY 4.0) and an EP200 by Greg Sullivan (CC BY 3.0); neither of those two is in h1.
+h1 is [MIT](LICENSE). The recordings BARD, TWANG and PLUNK are built on are public domain (CC0); [docs/SAMPLES.md](docs/SAMPLES.md) credits each one. MOCHI's electric pianos are fitted to jRhodes3d by Jeffrey Learman (CC BY 4.0) and an EP200 by Greg Sullivan (CC BY 3.0); neither is in h1.
 
 The firmware package also contains [fm1-base](https://github.com/charlesvestal/fm1-base) by
 Charles Vestal and [felucca-bsp](https://github.com/hugelton/felucca-bsp), which come from

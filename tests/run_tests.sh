@@ -142,6 +142,10 @@ ASAN_OPTIONS=detect_leaks=0 build/h1tempo
 "${CC:-cc}" -std=c99 -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
     core/*.c tests/chords.c -o build/h1chords -lm
 ASAN_OPTIONS=detect_leaks=0 build/h1chords
+# PROG: a progression by itself, a chord a bar; under another instrument with B-SIDE; PLAY, takes, ARP held, old states
+"${CC:-cc}" -std=c99 -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
+    core/*.c tests/prog.c -o build/h1prog -lm
+ASAN_OPTIONS=detect_leaks=0 build/h1prog
 # the battery: the white keys at boot and with HOME held, BATTERY LOW on the last bar
 "${CC:-cc}" -std=c99 -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
     core/*.c tests/battery.c -o build/h1battery -lm

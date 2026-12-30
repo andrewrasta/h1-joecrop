@@ -95,6 +95,10 @@ def screens(tmp):
     # CHORDS: hold ARP, then a few white keys over one another's strands
     run(tmp, ["inst", "14", "run", "1500", "btn", str(ARP), "1", "run", "700", "btn", str(ARP), "0", "run", "1500",
               "key", "7", "1", "run", "900", "key", "7", "0", "key", "12", "1", "run", "1500", "shot", "chords"])
+    # a progression: B-SIDE, PROG two clicks on (I-V-VI-IV) on the river, a key tapped, and back to the records
+    hold = ["btn", str(ARP), "1", "run", "700", "btn", str(ARP), "0", "run", "300"]
+    run(tmp, ["inst", "15", "run", "1500"] + hold + ["enc", "5", "2", "run", "200", "key", "7", "1", "run", "100", "key", "7", "0"]
+        + hold + ["run", "5600", "shot", "prog"])
     # the mixer: four instruments, a layer each, then PLAY held until it stays, and one layer's key held
     words = []
     for inst, keys in ((4, (0, 7, 0, 12)), (7, (0, 0, 5, 3)), (14, (9, 12, 16, 14)), (2, (12, 16, 19, 21))):
@@ -132,7 +136,7 @@ def screens(tmp):
         for _ in range(abs(d)):
             words += ["enc", str(knob), "1" if d > 0 else "-1", "run", "100"]   # (slowly: one unit a click)
     run(tmp, words + ["run", "900", "shot", "masterfx"])
-    return ["chords", "mixer", "tracks", "masterfx"]
+    return ["chords", "prog", "mixer", "tracks", "masterfx"]
 
 
 def main():

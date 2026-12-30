@@ -313,7 +313,9 @@ static void played(void)
     tap(H1_BTN_HOME);
     CHECK(!chords_view(), "and HOME again: the records");
     hold(H1_BTN_ARP, 700);
-    CHECK(!chords_on() && chords_live(), "ARP held changes nothing: its keys are always chords");
+    CHECK(chords_view() && !chords_on() && chords_live(), "ARP held: the river");
+    hold(H1_BTN_ARP, 700);
+    CHECK(!chords_view() && !chords_on() && chords_live(), "and held again the records: its keys are always chords");
     h1_key(7, 0);
 
     /* an inverted SPREAD keeps the root under the chord */

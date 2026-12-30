@@ -201,6 +201,7 @@ f32 band_trim(int inst)                          /* a chord on it, as loud again
     return (f32)T[imin(inst, 14)] * (1.0f / 64.0f);
 }
 int band_fresh(void) { return B.run && B.fresh; }
+int band_root(void) { return B.next ? (B.next - 1) % 12 : B.cue ? B.pc : -1; }
 int band_keys(int lay)
 {
     static const uint8_t KEYS[12] = {14, 0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11};     /* (insts[]'s order, MOCHI first and without the drums) */
@@ -320,6 +321,7 @@ static SMALL void band_draw(const Vis *vis)
     const uint8_t *kn = KNOBS_NOW(ME);
     int i, j;
     char b[12];
+    f32 up = chords_row() ? 5.0f : 0.0f;         /* (room for it) */
     moved(vis->dt);
     for (i = 0; i < 2; i++) {
         told[i] = kn[K_KEYS + i] != was[i] && was[2] == vis->algo && !vis->fresh ? 0.0f : told[i] + vis->dt;
@@ -352,7 +354,7 @@ static SMALL void band_draw(const Vis *vis)
         g_rect(fx - 10.0f, fy, 20.0f, 7.0f, a);
         for (i = 0; i < 7; i++)
             g_rect(fx + (j ? -24.0f : 16.0f), 192.0f - 9.0f * (f32)i, 8.0f, 5.0f, d->lv * 7.0f > (f32)i + 0.3f ? 1.0f : 0.18f);
-        g_text(fx, 208.0f, N[j], 9.5f, 1.5f, 0.85f * a, 1);
+        g_text(fx, 208.0f - up, N[j], 9.5f, 1.5f, 0.85f * a, 1);
     }
     g_line(0.0f, 125.0f, 240.0f, 125.0f, 1.0f, 0.3f);
     if (B.cue)
@@ -361,12 +363,12 @@ static SMALL void band_draw(const Vis *vis)
         g_text(120.0f, 146.0f, "PLAY", 13.0f, 1.9f, 0.9f, 1);
         g_text(120.0f, 165.0f, "A CHORD", 13.0f, 1.9f, 0.9f, 1);
     }
-    g_text(120.0f, 189.0f, algo_name(ME, vis->algo), 12.0f, 1.8f, 1.0f, 1);
+    g_text(120.0f, 189.0f - 0.6f * up, algo_name(ME, vis->algo), 12.0f, 1.8f, 1.0f, 1);
     if (told[1] < 1.4f && told[1] <= told[0])
         put_i(put_s(b, "BUSY "), kn[K_BUSY]);
     else
         put_s(b, insts[band_keys(0)]->name);
-    g_text(120.0f, 208.0f, b, 9.5f, 1.5f, minf(told[0], told[1]) < 1.4f ? 1.0f : 0.75f, 1);
+    g_text(120.0f, 208.0f - up, b, 9.5f, 1.5f, minf(told[0], told[1]) < 1.4f ? 1.0f : 0.75f, 1);
 }
 
 static void band_block(const Blk *b) { (void)b; }

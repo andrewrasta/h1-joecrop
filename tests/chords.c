@@ -6,13 +6,14 @@
  *   STRUM    the notes one after another; let go of early the rest never come; with HOLD they all do
  *   HOLD     the chord stays until the next, OCT moves the one held, HUSH and an instrument change leave none
  *   a take   a chord snaps as one, its strum kept, and ends; one step in STEP; D# held is even
- *   saved    the four knobs, through a power-off and an instrument's reset; not that it is on
+ *   saved    the knobs, through a power-off and an instrument's reset; not that it is on
  *   HOME     the river or the instrument's own picture, the knobs with it; a loop takes the notes */
 #include <stdio.h>
 #include <string.h>
 #include "../core/internal.h"
 #include "../core/h1.h"
 
+#define STRUM(v) (*chords_strum() = (v), chords_pack())
 static uint32_t frames, ms;
 static int fails, checks;
 #define CHECK(c, what) do { checks++; if (!(c)) { fails++; printf("FAIL line %d: %s\n", __LINE__, what); } } while (0)
@@ -103,7 +104,7 @@ int main(void)
     st.ip[st.inst].arp[0] = 0;
     CHECK(arp_lit() == 2, "or off");
     CHECK(h1_key_leds() == 1u << 7, "home lit to start from");
-    chords_turn(2, 0);
+    STRUM(0);
     for (i = 0; i < 16; i++) {
         h1_key_vel(W[i], 1, 90); go(100);
         CHECK(held(&m) == 4 && m == C7[i % 7], "a white key: the four notes of its seventh chord");
@@ -121,7 +122,7 @@ int main(void)
     h1_key(9, 0); go(60);
     CHECK(held(0) == 0, "the second does");
 
-    for (s = 0; s < 26; s++)                     /* every set, colour and spread, the keys going round */
+    for (s = 0; s < 20; s++)                     /* every set, colour and spread, the keys going round */
         for (c = 0; c < 13; c++) {
             uint8_t was[8][4];
             r = (s * 5 + c * 7) % 16;
@@ -231,23 +232,24 @@ int main(void)
     }
 
     {                                            /* C# D#: the order; lights; a bar at a time */
-        static const uint32_t AX[4] = {PC(0, 4, 7, 11), PC(7, 11, 2, 5), PC(9, 0, 4, 7), PC(5, 9, 0, 4)};
+        static const uint32_t AX[4] = {PC(0, 4, 7, 11), PC(5, 9, 0, 4), PC(11, 2, 5, 9), PC(4, 7, 11, 2)};
         chords_turn(3, 0);
-        chords_turn(3, 20);
-        for (i = 0; i < 6; i++) {
+        chords_turn(3, 10);
+        for (i = 0; i < 8; i++) {
             h1_key(10, 1); go(60);
-            CHECK(held(&m) == 4 && m == AX[i % 4], "D#: I V vi IV, round and round");
+            CHECK(held(&m) == 4 && (i > 3 && i < 7 ? m != AX[0] : m == AX[i % 7]), "D#: CIRCLE, I IV vii iii .., round and round");
             h1_key(10, 0); go(60);
         }
         h1_key(8, 1); go(60);
-        CHECK(held(&m) == 4 && m == AX[0], "C#: back");
+        CHECK(held(&m) == 4 && m == PC(7, 11, 2, 5), "C#: back");
         h1_key(8, 0); go(60);
-        h1_key(16, 1); go(60); h1_key(16, 0); go(60);
-        CHECK(h1_key_leds() == (1u << 0 | 1u << 12 | 1u << 24), "played by hand: IV lit after vi");
+        h1_key(12, 1); go(60); h1_key(12, 0); go(60);
+        CHECK(h1_key_leds() == (1u << 6 | 1u << 18), "played by hand: vii lit after IV");
         h1_key(10, 1); go(60);
-        CHECK(held(&m) == 4 && m == AX[3], "and D# goes on from there");
+        CHECK(held(&m) == 4 && m == AX[2], "and D# goes on from there");
         h1_key(10, 0); go(60);
         st.glo[0] = 240;                         /* a bar a second */
+        for (i = 0; i < 4; i++) { h1_key(10, 1); go(60); h1_key(10, 0); go(60); }
         h1_key(22, 1); go(500);
         CHECK(held(&m) == 4 && m == AX[0], "D# held: the first");
         go(1000);
@@ -259,12 +261,13 @@ int main(void)
         go(1200);
         CHECK(held(0) == 0, "and stays stopped");
         st.glo[0] = 112;
-        chords_turn(3, 24);                      /* 12 BAR */
+        chords_turn(3, 19); chords_turn(2, 6);    /* 12 BAR, from its first, a D# at a time */
         for (i = 0, k = 0; i < 12; i++) {
             static const uint8_t B[12] = {0, 0, 0, 0, 5, 5, 0, 0, 7, 5, 0, 7};
             h1_key(10, 1); go(40); held(&m); h1_key(10, 0); go(40);
             k += m == (1u << B[i] | 1u << (B[i] + 4) % 12 | 1u << (B[i] + 7) % 12 | 1u << (B[i] + 10) % 12);
         }
+        chords_turn(2, 0); go(60);
         CHECK(k == 12, "12 BAR: all twelve");
         chords_turn(3, 0);
     }
@@ -290,7 +293,7 @@ int main(void)
         uint8_t n0[NVOICE], n1[NVOICE];
         int a, b;
         st.keys[3] = (uint8_t)i;
-        chords_turn(3, i ? 20 : 0);              /* (a set with an order, and one with none) */
+        chords_turn(3, i ? 10 : 0);              /* (a set with an order, and one with none) */
 #define TAP(key) (h1_key(key, 1), go(60), h1_key(key, 0), go(200), held(&m))
 #define NOTES(to) memset(to, 0, NVOICE); b = 0; for (a = 0; a < 128; a++) for (k = 0; k < NVOICE; k++) if (voices[k].stage && voices[k].gate && voices[k].note == a && b < NVOICE) to[b++] = (uint8_t)a
         h1_key(7, 1); go(60);
@@ -315,16 +318,16 @@ int main(void)
     h1_key(10, 0); go(60);
     CHECK(held(0) == 0, "until it is let go of too");
     st.glo[0] = 240;                             /* D# held over a white key: on every bar, and let go of it stays */
-    chords_turn(3, 20);
+    chords_turn(3, 10);
     h1_key(7, 1); go(60); h1_key(10, 1); go(1500);
     h1_key(10, 0); go(1500);
-    CHECK(held(&m) == 4 && m == PC(9, 0, 4, 7), "D# held over a key: a bar on; let go of, it stops there");
+    CHECK(held(&m) == 4 && m == PC(11, 2, 5, 9), "D# held over a key: a bar on; let go of, it stops there");
     h1_key(7, 0); go(60);
     CHECK(held(0) == 0, "and the key ends it");
     st.glo[0] = 112;
     chords_turn(3, 0);
 
-    chords_turn(2, 100);                         /* STRUM: 80 ms apart */
+    STRUM(100);                         /* STRUM: 80 ms apart */
     h1_key(7, 1); go(40);
     CHECK(held(0) == 1, "STRUM: the lowest first");
     go(80);
@@ -342,7 +345,7 @@ int main(void)
     hold(H1_BTN_HOME, 800);
     CHECK(held(0) == 0, "HUSH");
     st.keys[3] = 0;
-    chords_turn(2, 0);
+    STRUM(0);
 
     h1_key(7, 1); go(60);
     k = low();
@@ -392,7 +395,7 @@ int main(void)
         int b, lay, len, q, split = 0, uneven = 0, short_ = 0, hung = 0, count = 0;
         eng_post(EV_CLEAR, 0); go(50);
         st.seq[1] = 0;                           /* one bar */
-        chords_turn(3, 0); chords_turn(0, 6); chords_turn(1, 5); chords_turn(2, 25);
+        chords_turn(3, 0); chords_turn(0, 6); chords_turn(1, 5); STRUM(25);
         for (lay = 0; lay < 2; lay++)
             for (b = 0; b < 3; b++)
                 for (len = 0; len < 2; len++) {
@@ -433,7 +436,7 @@ int main(void)
         CHECK(!hung, "and none of it hangs");
         st.glo[0] = 120;
         log_n = 0;
-        chords_turn(3, 20);
+        chords_turn(3, 10);
         h1_key(10, 1); watch(8300); h1_key(10, 0); go(60);
         for (k = 4; k < log_n; k++)
             if (absf(logd[k].ms - logd[k - 4].ms - 2000.0f) > 5.0f) break;
@@ -474,7 +477,7 @@ int main(void)
         st.seq[0] = SEQ_STEP;                    /* STEP, written while it plays: a chord in one step */
         eng_post(EV_SEQ_MODE, 0); go(40);
         hold(H1_BTN_REC, 40); hold(H1_BTN_PLAY, 40);
-        chords_turn(2, 60);
+        STRUM(60);
         for (q = 0; q < 6; q++) { h1_key(KEY[q & 3], 1); go(290); h1_key(KEY[q & 3], 0); go(37); }
         for (split = 0, q = 0, i = 0; i < NSTEP; i++) {
             for (k = 0; k < NSNOTE && st.steps[i][k]; k++) ;
@@ -490,6 +493,7 @@ int main(void)
     }
 
     h1_key(7, 1); go(60);
+    STRUM(77);
     hold(H1_BTN_ARP, 700);
     CHECK(!chords_on() && held(0) == 0, "ARP held again: off, and nothing left sounding");
     h1_key(7, 0); go(60);
@@ -499,7 +503,7 @@ int main(void)
         const void *p0;
         int v[4], max;
         const char *t;
-        chords_turn(0, 8); chords_turn(1, 7); chords_turn(2, 77); chords_turn(3, 14);
+        chords_turn(0, 8); chords_turn(1, 7); chords_turn(2, 5); chords_turn(3, 14);
         h1_control_set(H1_ENC_PRESET, 0); go(100);
         hold(H1_BTN_ENV, 2500);
         p0 = h1_state(&n);
@@ -510,13 +514,13 @@ int main(void)
         CHECK(!h1_state_load(keep, n), "the state loads");
         go(100);
         for (i = 0; i < 4; i++) chords_knob(i, &v[i], &max, &t);
-        CHECK(v[0] == 8 && v[1] == 7 && v[2] == 77 && v[3] == 14 && !strcmp(t, "COLTRANE"), "the four knobs are kept, through ENV's reset too");
+        CHECK(v[0] == 8 && v[1] == 7 && v[2] == 5 && v[3] == 14 && !strcmp(t, "COLTRANE"), "the four knobs are kept, through ENV's reset too");
         CHECK(!chords_on(), "and CHORDS starts off");
-        ((H1State *)keep)->ip[0].mix[1] = ((H1State *)keep)->ip[0].mix[2] = ((H1State *)keep)->ip[1].mix[1] = 0;
+        ((H1State *)keep)->ip[0].mix[1] = ((H1State *)keep)->ip[0].mix[2] = ((H1State *)keep)->ip[1].mix[1] = ((H1State *)keep)->ip[1].mix[2] = 0;
         h1_state_load(keep, n); go(100);
         for (i = 0; i < 4; i++) chords_knob(i, &v[i], &max, &t);
-        CHECK(v[0] == 6 && v[1] == 5 && v[2] == 25 && v[3] == 0, "a state from before CHORDS: as new");
-        ((H1State *)keep)->ip[0].mix[1] = ((H1State *)keep)->ip[0].mix[2] = ((H1State *)keep)->ip[1].mix[1] = 255;
+        CHECK(v[0] == 6 && v[1] == 5 && v[2] == 0 && v[3] == 0, "a state from before CHORDS: as new");
+        ((H1State *)keep)->ip[0].mix[1] = ((H1State *)keep)->ip[0].mix[2] = ((H1State *)keep)->ip[1].mix[1] = ((H1State *)keep)->ip[1].mix[2] = 255;
         h1_state_load(keep, n); go(100);
         for (i = 0; i < 4; i++) { chords_knob(i, &v[i], &max, &t); CHECK(v[i] >= 0 && v[i] <= max, "any bytes there: in range"); }
     }

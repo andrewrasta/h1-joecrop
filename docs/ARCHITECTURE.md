@@ -10,7 +10,6 @@ core/        the whole firmware: portable C99, single-precision float, no libc, 
   inst_*.c     one file per instrument: its sound and its picture, side by side
   smp.c        plays the recordings BARD and TWANG are built on (smp_data.c, written by tools/samples)
   plunk_data.c  PLUNK's recorded hits (written by tools/samples/drums.py; inst_plunk.c plays them)
-  mochi_data.h  the overtones and hammer of MOCHI's GRAND (written by tools/mock/mochi/pack.py)
   cat.c        MOCHI's picture, from outlines (cat_data.h, written by tools/mock/cat_pack.py); hamster.c is
                another for it, built with -DH1_HAMSTER
   beat.c, inst_eight.c   an 808 with a step grid on the screen, built with -DH1_808 (off as it comes)
@@ -324,13 +323,20 @@ nothing after the queue knows about chords, with two exceptions.
 A set is seven chords, a byte each (root and kind), and an order (`SETS`). `make` gives a chord's four notes over its root
 and its name, `place` lays them out as SPREAD says, from nothing but the chord and SPREAD: a key gives the same notes
 whatever came before it, and no two SPREADs give a chord the same notes. The order
-of `SETS` is saved (SET is an index): add new ones at the end.
+of `SETS` and of `PROGS` is saved (SET and PROG are indexes): add new ones at the end.
 
-COLOR, SPREAD, STRUM and SET are kept in `mix[1]` and `mix[2]` of the first instrument and `mix[1]` of the second, bytes
-that were zero in every state before (`chords_pack`).
+A progression (`C.run`) is one key's worth of state: a key starts it, `chords_beat` goes on by one at each bar line, as it does for
+D# held, and `PROGS` or the set gives the order. `lead` lays its chords out: each note goes to the nearest
+of where the home chord's four lie, and not of the chord before, so a lap is always the same. Under another instrument B-SIDE's goes on (`away`): the notes go by `EV_PROG`
+to voices with `seq` `SEQ_PROG`, on B-SIDE's part, which no take, no key's light and no MIDI out hears of. What sounds as the
+instrument changes is handed over (`inst_leave`). A take that closes ends it at that bar line (`eng_take_ends`), or, closed by
+hand after the line, at the next one, and leaves out the chord it had just gone on to (`prog_late`).
+
+COLOR, SPREAD, STRUM, PROG and SET are kept in `mix[1]` and `mix[2]` of the first instrument and of the second, bytes
+that were zero in every state before (`chords_pack`). Up to 0.8.0 six of the sets were songs: `unpack` makes them PROGs.
 
 The river keeps its shoreline in LAVA's field (`h1_scratch`): only one of the two is ever drawn in a frame.
-`tests/chords.c` holds all of it but the picture.
+`tests/chords.c` and `tests/prog.c` hold all of it but the picture.
 
 ### BAND
 
@@ -340,7 +346,7 @@ instrument's and `lay` 0, and `from` and `flay` keep the part and the layer the 
 note-off, a mute and the pictures go by (`own_part`, `own_lay`). `Voice.vg` is its volume, or its layer's, over the
 instrument's. The ENV, LFO and FX pages turn the KEYS instrument's (`sound_inst`). The drums and the bass are ordinary voices with `seq` `SEQ_BAND` and
 no layer, on BONK's part and the style's bass's, so they sound as those instruments stand; with no voice free
-they take over one of their own (`band_voice`), not a chord that rings on. It has more styles (`NSTYLE`)
+`share_voice` has whichever of the solo, the band and the chord is furthest over its share give one up. It has more styles (`NSTYLE`)
 than `NALGO`: as the last instrument its parts may run on past the others', and its styles share one set of knobs, so the
 saved state is laid out as before. A style is in the flash alone:
 two masks of sixteen steps for each of five drums (always, and as BUSY goes up) and two lines for the bass.
