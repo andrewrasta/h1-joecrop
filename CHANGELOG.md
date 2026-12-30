@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+**BAND, the sixteenth instrument:** a key is a whole chord, and drums and a bass follow it, on two record players.
+- The algorithms are its styles: LO-FI, SOUL, BOSSA, DISCO, REGGAE, FUNK, ROCK and JAZZ, each with its tempo. The knobs are DRUMS,
+  BASS, CHORDS and BUSY.
+- The band plays on when you turn to another instrument. PLAY stops it.
+- OCT- stops the drums' record and puts it back on, OCT+ the bass's. HOME brings up the chords' river, and its knobs.
+- A loop or a pattern of its chords brings the drums and the bass along, in the style it was played in.
+
+**BONK's cymbals are new**, on every kit: the hats, closed and open, are high and clean, and the crash is a splash that
+darkens as it dies away. All are as bright struck softly as hard. BAND plays the hats too.
+
 ## 0.7.1
 
 Identity `FM-1_483000701`. It installs over 0.7.0.

@@ -56,6 +56,14 @@ build/h1drone | tail -1
 "${CC:-cc}" -std=c99 -O2 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
     core/*.c tests/looper.c -o build/h1looper -lm
 ASAN_OPTIONS=detect_leaks=0 build/h1looper
+# BAND: a chord a key, the two records in time with it, recorded, layered, from a slot, every style in every meter (in parts, side by side)
+"${CC:-cc}" -std=c99 -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
+    core/*.c tests/band.c -o build/h1band -lm
+pids=
+for k in 0 1 2 3 4; do
+    ASAN_OPTIONS=detect_leaks=0 build/h1band $k & pids="$pids $!"
+done
+for p in $pids; do wait $p; done
 # ECHO the same after 25 minutes on as at start (issue #31: it went grainy the longer the unit was on)
 "${CC:-cc}" -std=c99 -O2 -ffp-contract=off -w core/*.c tests/echo.c -o build/h1echo -lm
 build/h1echo

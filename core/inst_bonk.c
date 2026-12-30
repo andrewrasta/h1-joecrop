@@ -38,7 +38,7 @@ static const Drum DRUMS[NDRUM] = {
     {0.0f, 0.0f, 0.01f, 0.01f, 0.0f, 0.8f, 6800, 1.4f, 0.06f, 0.0f, 0.0f, 1},         /* shaker */
     {540.0f, 0.0f, 0.01f, 0.2f, 0.0f, 0.0f, 2000, 1.0f, 0.01f, 1.0f, 0.2f, 1},        /* cowbell: two of the squares only */
     {0.0f, 0.0f, 0.01f, 0.01f, 0.0f, 0.2f, 9000, 0.8f, 0.3f, 0.9f, 0.42f, 2},         /* open hat */
-    {0.0f, 0.0f, 0.01f, 0.01f, 0.0f, 0.5f, 6000, 0.6f, 0.9f, 0.8f, 1.1f, 2},          /* crash */
+    {0.0f, 0.0f, 0.01f, 0.01f, 0.0f, 0.5f, 6000, 0.6f, 1.25f, 0.8f, 0.30f, 2},        /* crash (its metal is the splash) */
 };
 
 typedef struct Kit {
@@ -113,7 +113,26 @@ H1_RAM static void bonk_render(Voice *v, const Blk *b, f32 *out, int n)
     f32 mf = (type == COW ? d->f0 : 320.0f) * ratio * (type == CRASH ? 1.31f : 1.0f);
     f32 drive = 1.0f + 2.5f * K.punch + 3.0f * K.dirt, click = (type == KICK || type <= TOMH) ? 0.5f * K.punch : 0.0f;
     f32 crush = clampf(k->crush + 0.8f * K.dirt * K.dirt, 0.0f, 0.95f), hold = v->s[12], hc = v->s[13], hstep = 1.0f - crush * 0.93f;
-    int nmet = type == COW ? 2 : 6, clap = type == CLAP;
+    int nmet = type == COW ? 2 : 6, clap = type == CLAP, crash = type == CRASH, hat = type == HAT || type == OHAT || crash;
+    f32 nfc = d->nfc * k->bright * (0.7f + 0.6f * v->r2), mfc = minf(5200.0f * k->bright, 15000.0f), rise = 1.0f;
+
+    if (hat) {                                   /* the cymbals: air, and little else: high, clean, and as bright struck softly */
+        nlev = 0.60f + 0.30f * K.dirt;
+        mlev = 0.12f;
+        mf *= 2.9f;
+        mfc = nfc = (5700.0f + 1900.0f * k->bright) * (0.92f + 0.16f * v->r2);
+        rise = 1.0f / 50.0f;                     /* (a millisecond, so there is no tick in front) */
+        drive = 1.0f + 2.0f * K.dirt * K.dirt;
+        crush = 0.6f * K.dirt * K.dirt;
+        hstep = 1.0f - crush * 0.93f;
+        v->vk = maxf(v->vk, 0.72f);
+        if (crash) {                             /* wider and slower, a splash that goes dark as it dies away */
+            nlev *= 1.05f;
+            mfc = nfc *= 0.42f;
+            rise *= 0.5f;
+            v->vk = 0.50f + 0.35f * am;
+        }
+    }
 
     if (type == OHAT && v->u[2] != hat_gen)      /* a closed hat chokes the open one */
         km = 0.995f;
@@ -121,8 +140,8 @@ H1_RAM static void bonk_render(Voice *v, const Blk *b, f32 *out, int n)
         nlev += 2.6f;
         tone *= 0.3f;
     }
-    svf_set(&fn, (K.algo == 7 && d->tone > 0.0f ? f0 * 2.0f : d->nfc * k->bright * (0.7f + 0.6f * v->r2)), K.algo == 7 ? 9.0f : d->nq, b->isr);
-    svf_set(&fm, minf(5200.0f * k->bright, 15000.0f), 0.8f, b->isr);
+    svf_set(&fn, (K.algo == 7 && d->tone > 0.0f ? f0 * 2.0f : nfc), K.algo == 7 && !hat ? 9.0f : d->nq, b->isr);
+    svf_set(&fm, mfc, 0.8f, b->isr);
 
     for (i = 0; i < n; i++) {
         f32 x = 0.0f, nz, lo, bp, f;
@@ -163,6 +182,10 @@ H1_RAM static void bonk_render(Voice *v, const Blk *b, f32 *out, int n)
             x += mlev * am * (type == COW ? bp * 1.3f : m - lo - bp * fm.k);
             am *= km;
         }
+        if (hat && (f32)v->u[1] * rise < 1.0f)
+            x *= (f32)v->u[1] * rise;
+        if (crash)
+            x *= 0.8f + 0.5f * am;
         v->u[1]++;
         x = softclip(x * drive) * (1.0f / (0.55f + 0.45f * drive));
         if (crush > 0.01f) {                     /* fewer samples, the cheap way */

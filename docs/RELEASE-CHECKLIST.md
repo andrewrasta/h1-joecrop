@@ -53,8 +53,11 @@ below because the route differs:
 
 - [ ] Every one of the 27 keys sounds, and the right key lights.
 - [ ] All seven encoders and fourteen buttons do what the README's hotkeys table says.
-- [ ] PRESETS goes through all fifteen instruments. Each one draws, animates smoothly and
+- [ ] PRESETS goes through all sixteen instruments. Each one draws, animates smoothly and
       sounds. Note any that stutter (KOI, URCHIN and BONK send the most pixels).
+- [ ] BAND: a chord starts the records, on every style; no crackle with BUSY at 100, a chord held and another instrument played
+      over it. OCT- and OCT+ stop a record each, PLAY both, and nothing hangs. A loop of four chords under another
+      instrument: the bass is on the right root every time round, in the bar.
 - [ ] No crackle or dropouts with eight notes held on the heavy instruments (TWANG, BARD, KOI),
       with ECHO and SPACE turned up.
 - [ ] MASTER goes from silent to full without clicks. Headphones and the speaker both play. The

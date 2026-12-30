@@ -209,14 +209,14 @@ SMALL static void mark_dirty(void)
 }
 
 /* ---- little text helpers ---------------------------------------------------------------- */
-SMALL static char *put_s(char *d, const char *s)
+SMALL char *put_s(char *d, const char *s)
 {
     while (*s)
         *d++ = *s++;
     *d = 0;
     return d;
 }
-SMALL static char *put_i(char *d, int v)
+SMALL char *put_i(char *d, int v)
 {
     char b[8];
     int n = 0;
@@ -338,6 +338,8 @@ SMALL static APART void set_instrument(int i)
     mark_dirty();
 }
 
+static int band_view(void) { return page == PG_HOME && st.inst == I_BAND && !chords_view(); }
+
 SMALL static APART void open_page(int pg)
 {
     int i;
@@ -435,7 +437,7 @@ static int lay_vol(int k, int heard)
 
 SMALL static int seq_running(void)
 {
-    if (beat_on())
+    if (beat_on() || band_running())
         return 1;
     if (seq.playing)
         return 1;
@@ -606,7 +608,7 @@ static int slot_hand(void) { return slot_used && (btn_held & (1u << H1_BTN_SAVE 
 static int slot_btn(void) { return btn_held >> H1_BTN_SAVE & 1u ? H1_BTN_SAVE : H1_BTN_SEL; }
 static int slot_view(void) { return slot_hand() && btn_fired[slot_btn()]; }
 static int slot_clearing(void) { return slot_btn() == H1_BTN_SAVE && (btn_held >> H1_BTN_REC & 1u); }
-static int slot_stopped(void) { return !beat_on() && !seq.playing && seq.loop_state < LOOP_REC; }
+static int slot_stopped(void) { return !beat_on() && !band_running() && !seq.playing && seq.loop_state < LOOP_REC; }
 SMALL static void slot_read(int i)
 {
     uint32_t n = 0;
@@ -1750,10 +1752,16 @@ SMALL void h1_button(int btn, int down)
             eng_post(EV_PLAY, 0);
         break;
     case H1_BTN_OCTDN:
-        octave((btn_held & (1u << H1_BTN_OCTUP)) ? 0 : -1);
+        if (band_view())                         /* BAND: the record on that side, stopped or put back on */
+            band_cut(0);
+        else
+            octave((btn_held & (1u << H1_BTN_OCTUP)) ? 0 : -1);
         break;
     case H1_BTN_OCTUP:
-        octave((btn_held & (1u << H1_BTN_OCTDN)) ? 0 : 1);
+        if (band_view())
+            band_cut(1);
+        else
+            octave((btn_held & (1u << H1_BTN_OCTDN)) ? 0 : 1);
         break;
     default: break;
     }
@@ -1896,8 +1904,11 @@ SMALL static APART void holds(void)
     }
     if ((btn_held & (1u << H1_BTN_ARP)) && !btn_fired[H1_BTN_ARP] && now - btn_ms[H1_BTN_ARP] > 550u) {
         btn_fired[H1_BTN_ARP] = 1;
-        chords_toggle();
-        if (chords_on() && !chords_live()) {
+        if (st.inst != I_BAND)
+            chords_toggle();
+        if (st.inst == I_BAND)
+            toast("ALWAYS CHORDS", 0, 0, 0, -1);
+        else if (chords_on() && !chords_live()) {
             chords_toggle();                     /* (a kit's keys are its drums) */
             toast("DRUMS: NO CHORDS", 0, 0, 0, -1);
         } else {
@@ -2004,7 +2015,10 @@ SMALL static void set_algo(int a)
     ip->algo = (uint8_t)a;
     vis.algo = a;
     vis.algo_t = 0.0f;
-    toast(insts[st.inst]->algo[a], 0, 0, 0, a);
+    if (st.inst == I_BAND)
+        band_tempo(0);
+    if (!band_view())                            /* (its picture says it) */
+        toast(insts[st.inst]->algo[a], 0, 0, 0, a);
     mark_dirty();
 }
 
@@ -2898,7 +2912,7 @@ SMALL void ui_frame(uint32_t now_ms)
         g_dim(1.0f);
         g_mode(G_MAX);
         g_origin(0.0f, 0.0f);
-        if (!beat_view())
+        if (!beat_view() && (!band_view() || opt[OPT_ANIM] || st.hud))      /* (BAND's knobs are on its picture) */
             draw_hud();
         draw_seq_mark();
         draw_toast();
@@ -2934,6 +2948,7 @@ SMALL void ui_frame(uint32_t now_ms)
 SMALL void ui_init(void)
 {
     chords_init();
+    band_init();
     vis.fresh = 1;
     vis.algo = vis.algo_prev = st.ip[st.inst].algo;
     vis.algo_t = 1.0f;
@@ -3145,12 +3160,12 @@ SMALL uint32_t h1_button_leds(void)
     if (st.keys[3]) m |= 1u << H1_BTN_SEL;
     if (s == LOOP_PLAY || s == LOOP_DUB || s == LOOP_REC) m |= 1u << H1_BTN_PLAY;
     if (s == LOOP_REC || s == LOOP_DUB || (s == LOOP_ARMED && beat_pulse() > 0.7f)) m |= 1u << H1_BTN_REC;
-    if (beat_on()) m |= 1u << H1_BTN_PLAY;
+    if (beat_on() || band_running()) m |= 1u << H1_BTN_PLAY;
     if (beat_live() && beat_recording()) m |= 1u << H1_BTN_REC;
     if (seq.playing || seq.loop_state >= LOOP_REC) m |= 1u << H1_BTN_PLAY;
     if (seq.mode == SEQ_STEP && seq.write) m |= 1u << H1_BTN_REC;
-    if (st.octave < 0) m |= 1u << H1_BTN_OCTDN;
-    if (st.octave > 0) m |= 1u << H1_BTN_OCTUP;
+    if (band_view() ? band_playing(0) : st.octave < 0) m |= 1u << H1_BTN_OCTDN;       /* (BAND: the records turning) */
+    if (band_view() ? band_playing(1) : st.octave > 0) m |= 1u << H1_BTN_OCTUP;
     return m;
 }
 

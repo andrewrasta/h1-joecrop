@@ -23,6 +23,8 @@ const InstDef *const insts[NINST] = {&inst_cozy, &inst_koi, &inst_tide, &inst_pi
                                      &inst_mochi,
 #ifdef H1_808
                                      &inst_eight,
+#else
+                                     &inst_band,
 #endif
 };
 
@@ -46,6 +48,8 @@ static const f32 algo_gain[NINST][NALGO] = {           /* (0: an algorithm the i
     /* MOCHI  */ {1.000f, 1.122f, 1.189f, 0.944f, 1.189f, 1.000f, 1.000f, 1.122f, 1.365f},
 #ifdef H1_808
     /* 808    */ {1.000f, 1.000f, 1.000f, 1.000f, 1.000f, 1.000f, 1.000f, 1.000f, 0.000f},
+#else
+    /* BAND   */ {0.971f, 0.839f, 0.797f, 0.691f, 0.691f, 1.111f, 0.656f, 0.971f, 0.000f},          /* (its chords, as loud as its drums and its bass) */
 #endif
 };
 
@@ -145,6 +149,10 @@ void eng_post_chord(int note, int vel, int ms, int after)
 {
     post(((uint32_t)EV_CHORD << 8) | ((uint32_t)note & 127u) | (after ? 128u : 0u) | (uint32_t)iclamp(vel, 1, 127) << 16 |
          (uint32_t)iclamp((ms + 1) / 2, 0, 255) << 24);
+}
+void eng_post_band(int cue, int ms)
+{
+    post((uint32_t)EV_BAND << 8 | (uint32_t)cue | (uint32_t)iclamp((ms + 1) / 2, 0, 255) << 24);
 }
 void eng_post_off(int note, int ms)
 {
@@ -382,6 +390,26 @@ static void voice_off_part(int note, int part, int lay)   /* the sequencer lets 
     for (i = 0; i < NVOICE; i++)
         if (voices[i].stage && voices[i].gate && voices[i].seq && voices[i].note == note && voices[i].part == part &&
             voices[i].lay == lay) {
+            voices[i].gate = 0;
+            voices[i].stage = 4;
+        }
+}
+
+/* BAND's drums and bass (band.c): voices of their own (SEQ_BAND), heard as their instrument stands and as loud as its knobs say */
+void eng_band_on(int part, int note, int vel, f32 gain)
+{
+    int i;
+    voice_on_part(note, part, SEQ_BAND, 0, vel);
+    for (i = 0; i < NVOICE; i++)
+        if (voices[i].seq == SEQ_BAND && voices[i].stamp == stamp_ctr)
+            voices[i].vamp *= gain;
+}
+void eng_band_off(int part, int note)            /* part 0: every drum */
+{
+    int i;
+    for (i = 0; i < NVOICE; i++)
+        if (voices[i].stage && voices[i].gate && voices[i].seq == SEQ_BAND &&
+            (part ? voices[i].part == part && voices[i].note == note : insts[PART_INST(voices[i].part)] == &inst_bonk)) {
             voices[i].gate = 0;
             voices[i].stage = 4;
         }
@@ -646,7 +674,7 @@ static int step_bars(void)
 static int step_count(void) { return imin(NSTEP, step_bars() * step_per_bar()); }
 
 /* ---- loop recorder -------------------------------------------------------------------- */
-/* on: bit 0 = on, bit 7 = recorded this pass; part: what it was played on; lay: the layer (0 none); vel: 1..127 */
+/* on: bit 0 = on, bits 1..6 = its chord's cue (BAND), bit 7 = recorded this pass; part: what it was played on; lay: the layer (0 none); vel: 1..127 */
 typedef struct LEv { uint16_t tick; uint8_t note; uint8_t on; uint8_t part, lay, vel, rsv; } LEv;
 /* The events are kept in order of tick (a new one goes in after those of its tick), so a block finds the
  * ones it plays by halving instead of reading them all: with 2048 of them, reading every one in every
@@ -858,6 +886,7 @@ SongParts songp;
 static int song_cur;                             /* the part playing (not saved: a song starts at its first) */
 int eng_song_part(void) { return songp.n ? song_cur % songp.n : 0; }
 static void lay_hush_set(void);
+static int band_cue;                             /* BAND: the last chord's, for the notes a take has of it (0: came without one) */
 static void song_next(void)
 {
     if (songp.on && songp.n) {
@@ -878,6 +907,7 @@ static void lay_hush_set(void)
         mute = songp.known & ~songp.mask[song_cur % songp.n];
     lay_hushed = layers() ? (solo ? ~solo : mute) : 0u;
 }
+static f32 lay_knob(int lay, int k);
 static int lay_hush(int lay) { return lay >= 1 && lay <= NLAYER && (lay_hushed >> (lay - 1) & 1u); }
 int lay_fx(int lay, int inst, int space)
 {
@@ -996,12 +1026,16 @@ static void loop_play_range(f32 a, f32 b)
                     if (lay_hush(lay) || (lay && (lay_wait >> (lay - 1) & 1u)))
                         continue;
                     voice_on_part(n, part, 1, lay, vel);
+                    if (PART_INST(part) == I_BAND)
+                        band_chord(lev[i].on >> 1 & 63, lay, 0.0f);
                     mout(1, n, vel);
                 } else {
                     voice_off_part(n, part, lay);
                     mout(0, n, 0);
                 }
             } else if (lev[i].on & 1) {
+                if (cur_i == I_BAND)
+                    band_chord(lev[i].on >> 1 & 63, 0, 0.0f);
                 loop_held[n >> 5] |= 1u << (n & 31);
                 route(n, 1, vel, 0);
             } else if (loop_held[n >> 5] & (1u << (n & 31))) {
@@ -1105,7 +1139,7 @@ static f32 chord_end(int note, int part, f32 t, f32 q)
 {
     int i;
     for (i = 0; i < nlev; i++)
-        if (lev[i].on == 0x81 && lev[i].note == note && lev[i].part == part) {
+        if ((lev[i].on & 0x81) == 0x81 && lev[i].note == note && lev[i].part == part) {
             f32 d = (f32)lev[i].tick - t;
             if (d < 0.0f)
                 d += loop_len;
@@ -1198,7 +1232,7 @@ static void loop_record(int note, int on, int vel)
         return;
     e->tick = (uint16_t)t;
     e->note = (uint8_t)note;
-    e->on = (uint8_t)((on ? 1 : 0) | 0x80);
+    e->on = (uint8_t)((on ? 1 | (cur_i == I_BAND ? band_cue << 1 : 0) : 0) | 0x80);
     e->part = (uint8_t)part;
     e->lay = (uint8_t)lay;
     e->vel = (uint8_t)(on ? iclamp(vel, 1, 127) : 0);
@@ -2042,9 +2076,14 @@ static void step_fire(int i, f32 len, int own)   /* own: only the notes of the i
                 if (lay_hush(lay))
                     continue;
                 voice_on_part(n, part, 3, lay, vel);    /* (3: the loop coming round does not let go of it) */
+                if (PART_INST(part) == I_BAND)
+                    band_chord(0, lay, 0.0f);
                 mout(1, n, vel);
-            } else
+            } else {
                 route(n, 1, vel, 0);
+                if (cur_i == I_BAND)
+                    band_chord(0, 0, 0.0f);
+            }
             step_snd[step_nsnd] = (uint8_t)n;
             step_sl[step_nsnd] = (uint8_t)lay;
             step_sp[step_nsnd++] = (uint8_t)part;
@@ -2170,11 +2209,14 @@ static void step_tick(f32 dticks)
 }
 
 /* with nothing playing, the metronome keeps its own bar: while a take is armed, or always if it is ON */
+/* what keeps a bar of its own: the 808's beat, or BAND */
+static int own_on(void) { return beat_on() || band_running(); }
+static f32 own_bar(void) { return beat_on() ? beat_bar() : band_bar(); }
 static void free_tick(f32 dticks)
 {
     int cm = click_mode(), s = loop_state, run;
     if (s == LOOP_ARMED)
-        run = cm != CLICK_OFF || beat_on();
+        run = cm != CLICK_OFF || own_on();
     else
         run = !step_playing && !loop_running() && cm == CLICK_ON;
     if (!run) {
@@ -2190,10 +2232,10 @@ static void free_tick(f32 dticks)
         free_on = 1;
     } else if (!free_on) {
         free_on = 1;
-        free_pos = beat_on() ? beat_bar() : 0.0f;
+        free_pos = own_on() ? own_bar() : 0.0f;
         click_at = -1;
-    } else if (beat_on())
-        free_pos = beat_bar();
+    } else if (own_on())
+        free_pos = own_bar();
     else {
         free_pos += dticks;
         if (free_pos >= (f32)seq_bar_ticks()) {
@@ -2331,7 +2373,7 @@ static void take_go(void)
     loop_len = st.seq[1] == BARS_FREE ? free_cap() : (f32)(loop_bars() * seq_bar_ticks());
     loop_pos = 0.0f;
     click_at = -1;
-    if (free_on && (free_pos < (f32)(seq_bar_ticks() - 48) || beat_on())) {   /* (over a beat: where the beat is) */
+    if (free_on && (free_pos < (f32)(seq_bar_ticks() - 48) || own_on())) {    /* (over a beat or BAND: where that is) */
         loop_pos = free_pos;                     /* the click was counting: the take starts on its bar, not on your first note */
         click_at = (int)free_pos / 24;
     }
@@ -2522,6 +2564,7 @@ static void panic(int from_midi)
     int i;
     hush_at = blkno;
     nlate = 0;
+    band_stop();
     if (eng_midi_fn && !from_midi)               /* (all notes off, out too; not back to where a CC 123 came from:
                                                   * a computer that passes MIDI through would send it back, and
                                                   * the two would trade it for ever) */
@@ -2609,7 +2652,7 @@ static void take_end(int now)                    /* REC pressed in a take, or th
         layers_close();
     }
 }
-static int any_running(void) { return beat_on() || seq_running(); }
+static int any_running(void) { return own_on() || seq_running(); }
 
 #ifdef H1_808
 /* a drum of the 808: its own voice struck again, or a new one, whatever is in hand. seq 2: the sequencer's, but the
@@ -2768,7 +2811,13 @@ static void handle(uint32_t e)
 {
     int type = (int)(e >> 8 & 255u), a = (int)(e & 255u), vel = (int)(e >> 16 & 127u), midi = (int)(e >> 23 & 1u);
     switch (type) {
-    case EV_NOTE_ON: live_note(a & 127, 1, vel ? vel : 127, midi); break;
+    case EV_NOTE_ON:
+        if (cur_i == I_BAND) {                   /* (over MIDI: the panel's keys come as chords) */
+            band_cue = 0;
+            band_chord(0, 0, 2.0f);
+        }
+        live_note(a & 127, 1, vel ? vel : 127, midi);
+        break;
     case EV_CHORD: {
         int kind = a & 128 ? CH_AFTER : CH_FIRST;
         if (e >> 24)
@@ -2828,6 +2877,7 @@ static void handle(uint32_t e)
     case EV_LOAD: {
         int run = seq_running(), beats = beat_on();
         beat_stop();
+        band_stop();
         step_stop();
         loop_release();
         slot_take(eng_load_p, eng_load_n);
@@ -2838,6 +2888,10 @@ static void handle(uint32_t e)
             beat_start(0.0f);
         break;
     }
+    case EV_BAND:                                /* its next chord, struck now or a moment from now */
+        band_cue = a;
+        band_chord(a, 0, (f32)(e >> 24) * 0.002f * (f32)iclamp(st.glo[0], 40, 240) * 1.6f);
+        break;
     case EV_UNLATCH: unlatch(); phys_down = 0; break;
     case EV_INST:
         if (a < NINST && a != cur_i) {
@@ -2923,6 +2977,7 @@ static void handle(uint32_t e)
         /* the beat goes with whatever the sequencer has: PLAY starts both, or stops both */
         if (any_running() && !(st.seq[0] != SEQ_STEP && loop_state == LOOP_ARMED && layers())) {
             beat_stop();
+            band_stop();
             step_stop();
             if (loop_state >= LOOP_ARMED)
                 loop_stop();
@@ -2930,6 +2985,8 @@ static void handle(uint32_t e)
         }
         if (!beat_on() && (!beat_empty() || cur_i == INST_808))
             beat_start(0.0f);
+        if (cur_i == I_BAND)
+            band_start();
         switch (st.seq[0] == SEQ_STEP ? LOOP_IDLE : loop_state) {
         case LOOP_EMPTY:
         case LOOP_IDLE: seq_start(); break;
@@ -2951,6 +3008,9 @@ static void handle(uint32_t e)
             ci_wait = (uint32_t)(CI_LOST * SR) / CTRL;
             if (!beat_empty() || cur_i == INST_808)
                 beat_start(at);
+            band_stop();
+            if (cur_i == I_BAND)
+                band_start();
             if (st.seq[0] == SEQ_STEP || (layers() && step_has()))
                 step_start_at(at);
             if ((st.seq[0] != SEQ_STEP || layers()) && (loop_state == LOOP_IDLE || loop_state == LOOP_PLAY)) {
@@ -2970,6 +3030,7 @@ static void handle(uint32_t e)
             }
         } else {
             beat_stop();
+            band_stop();
             step_stop();
             if (loop_running())
                 loop_stop();
@@ -3139,6 +3200,36 @@ static f32 inst_gain(int i)
 /* The mixer: what is played live is at its instrument's volume, a layer at its own, and one does not turn down the
  * other. An instrument's post is over all of its parts at once and some have a sound of their own, so the loudest of the
  * parts is taken after it, the same sound but quieter, and the rest are turned down to it before. */
+/* how BAND stands: as it is in hand, or as the layer its chord came from was left. 0: that layer is gone, or not heard */
+int eng_band_as(int lay, int *algo, f32 k[4], f32 *gain)
+{
+    int i, on = lay && PART_INST(st.layer[lay - 1].part) == I_BAND && !st.layer[lay - 1].open;
+    if (lay && (lay_hush(lay) || !st.layer[lay - 1].part))
+        return 0;
+    *algo = on ? PART_ALGO(st.layer[lay - 1].part) : st.ip[I_BAND & (NSLOT - 1)].algo;
+    for (i = 0; i < 4; i++)
+        k[i] = on ? lay_knob(lay, i) : (f32)KNOBS(I_BAND & (NSLOT - 1), *algo)[i] * 0.01f;
+    *gain = on ? lay_gain(lay) : inst_gain(I_BAND & (NSLOT - 1));
+    return 1;
+}
+int eng_band_heard(int lay)
+{
+    int i, low = 128, fifth = 7, third = 0;
+    for (i = 0; i < NVOICE; i++)
+        if (voices[i].stage && voices[i].gate && PART_INST(voices[i].part) == I_BAND && voices[i].lay == lay)
+            low = imin(low, voices[i].note);
+    for (i = 0; i < NVOICE; i++)
+        if (voices[i].stage && voices[i].gate && PART_INST(voices[i].part) == I_BAND && voices[i].lay == lay) {
+            int d = (voices[i].note - low) % 12;
+            if (d == 3 || d == 4) third = d;
+            if (d == 6 || d == 8) fifth = d;
+        }
+    for (i = 0; i < NVOICE; i++)                 /* (a fifth of its own: the other is something over it) */
+        if (voices[i].stage && voices[i].gate && PART_INST(voices[i].part) == I_BAND && voices[i].lay == lay && (voices[i].note - low) % 12 == 7)
+            fifth = 7;
+    return low < 128 ? (int)CUE(low, fifth, third) : 0;
+}
+
 static f32 mix_pg[NINST], mix_pan;
 static f32 mix_of(f32 g, f32 ig) { return g >= ig || ig < 1.0e-5f ? 1.0f : g / ig; }
 static f32 mix_to(f32 g, f32 t, f32 k)
@@ -3750,7 +3841,7 @@ static void block(f32 *L, f32 *R)
     live = live_part();
     if (!lay)                                    /* without LAYERS a sounding note follows the algorithm in hand */
         for (i = 0; i < NVOICE; i++)
-            if (voices[i].stage && PART_INST(voices[i].part) == cur_i) {
+            if (voices[i].stage && PART_INST(voices[i].part) == cur_i && voices[i].seq != SEQ_BAND) {
                 voices[i].part = (uint8_t)live;
                 voices[i].lay = 0;
             }
@@ -3790,6 +3881,7 @@ static void block(f32 *L, f32 *R)
         loop_tick(dticks);
         step_tick(maxf(0.0f, dticks + stray));
         beat_tick(dticks);
+        band_tick(dticks, loop_running() ? loop_pos : step_playing ? step_pos() : -1.0f);
         free_tick(dticks);
         arp_tick(ip, dticks);
         dticks = on;
@@ -3808,8 +3900,8 @@ static void block(f32 *L, f32 *R)
     beat_out = fractf(lfo_clock * (1.0f / 96.0f));
     {
         f32 bt = (f32)seq_bar_ticks(), at = !loop_running() ? (f32)(step_at * seq_grid_ticks()) + step_acc : loop_pos;
-        if (beat_on() && !seq_running())
-            at = beat_bar();
+        if (own_on() && !seq_running())
+            at = own_bar();
         bar_out = any_running() ? (at - (f32)ifloor(at / bt) * bt) * (1.0f / 96.0f) : -1.0f;
     }
 
@@ -4360,7 +4452,7 @@ uint32_t eng_sounding_lo(void)
     uint32_t m = 0;
     int i, base = 53 + 12 * st.octave + opt[OPT_TRANS] - TRANS_MID;   /* (TRANSPOSE: still on the key played) */
     for (i = 0; i < NVOICE; i++)
-        if (voices[i].stage && voices[i].gate && voices[i].seq != 2) {
+        if (voices[i].stage && voices[i].gate && voices[i].seq != 2 && voices[i].seq != SEQ_BAND) {
             int k = (int)voices[i].note - base;
             if (k >= 0 && k < H1_NKEYS)
                 m |= 1u << k;
@@ -4502,7 +4594,7 @@ int eng_loop_load(const uint8_t *b, uint32_t n)
             d = lev_insert((uint16_t)tick);
             d->tick = (uint16_t)tick;
             d->note = e[2] < MV_NOTE + NMV ? e[2] : 0u;
-            d->on = IS_MOVE(d) ? 0u : e[3] & 1u;
+            d->on = IS_MOVE(d) ? 0u : e[3] & 1u ? e[3] & 127u : 0u;
             d->part = part_ok(e[4]) ? e[4] : 0u;
             if (d->part && e[5] >= 1 && e[5] <= NLAYER && !st.layer[e[5] - 1].part) {
                 st.layer[e[5] - 1].part = d->part;  /* a layer the state lost: back, at */
@@ -4536,7 +4628,7 @@ int eng_loop_taking(void)
 int eng_loop_quiet(void)
 {
     int s = loop_state;
-    return (s == LOOP_EMPTY || s == LOOP_IDLE) && !beat_on();
+    return (s == LOOP_EMPTY || s == LOOP_IDLE) && !own_on();
 }
 
 /* main loop: the layers notes are on (in the loop or the steps, whichever is showing) */

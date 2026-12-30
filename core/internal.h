@@ -11,7 +11,12 @@
 #ifdef H1_808
 #define NINST 16                 /* (the 808 and its grid: beat.h) */
 #else
-#define NINST 15
+#define NINST 16
+#endif
+#ifdef H1_808
+#define I_BAND (-1)              /* (the 808 has its place) */
+#else
+#define I_BAND 15
 #endif
 #define PIANO(i) ((i) == 14)         /* MOCHI: its SUSTAIN is a pedal (piano_env) */
 #define NALGO 9                  /* algorithms an instrument may have: eight each, and LAVA (HOOVER) and MOCHI (GRAND) a ninth */
@@ -272,7 +277,7 @@ typedef struct InstDef {
 } InstDef;
 
 extern const InstDef inst_pip, inst_bonk, inst_urchin, inst_twang, inst_lava, inst_knot, inst_ink, inst_tide,
-                     inst_bard, inst_turbo, inst_cozy, inst_koi, inst_tilt, inst_plunk, inst_mochi, inst_eight;
+                     inst_bard, inst_turbo, inst_cozy, inst_koi, inst_tilt, inst_plunk, inst_mochi, inst_band, inst_eight;
 extern const InstDef *const insts[NINST];
 /* how many algorithms an instrument has: eight, or nine where it names a ninth */
 #define NALGOS(i) (insts[i]->algo[NALGO - 1] ? NALGO : NALGO - 1)
@@ -339,6 +344,7 @@ enum { EV_NOTE_ON = 1, EV_NOTE_OFF, EV_PANIC, EV_INST, EV_UNLATCH, EV_REC, EV_PL
                                   * bits 16..22 where it is, 24..30 where it was */
        EV_MOVES,                 /* a layer's MOVES switched: what its movements stand at, again; with a = the layer,
                                   * bits 16..20: these lanes' movement cleared */
+       EV_BAND,                  /* a chord on BAND: a its cue, bits 24..31 when, in 2 ms */
        EV_TAP };                 /* a tap of tap tempo (EDIT held, the first key) */
 extern const void *volatile eng_load_p;
 extern volatile uint32_t eng_load_n;
@@ -455,6 +461,37 @@ void chords_frame(uint32_t ms);
 void chords_draw(f32 dt, f32 dim, int still);
 #define H1_SCRATCH_N 1681                        /* one frame's working numbers (inst_lava.c) */
 extern f32 h1_scratch[H1_SCRATCH_N];
+
+void chords_name(int cue, f32 x, f32 y, f32 size, f32 w);         /* a chord's name, x its middle, no wider than w */
+
+/* band.c: BAND, the instrument (I_BAND in insts[]): a key plays a chord (CHORDS' own keys, always on there), and the drums
+ * and a bass come along on two record players. A chord is told to them as a cue, in six bits: chords.c makes it, a
+ * recorded note carries it (LEv.on), and notes that come without one are listened to. */
+int band_playing(int deck);                      /* 0 the drums' record, 1 the bass's: it is turning */
+void band_cut(int deck);                         /* stopped, or put back on */
+void band_init(void);
+void band_tempo(int first);                      /* the style's tempo, if nothing recorded has one (first: only if TEMPO is as it came) */
+/* the engine's: */
+int band_running(void);
+f32 band_bar(void);                              /* ticks into the bar */
+void band_start(void);
+void band_stop(void);
+#define CUE(pc, fifth, third) (1u + (uint32_t)(pc) % 12u + 12u * ((fifth) == 6 ? 0u : (fifth) == 8 ? 1u : (third) ? (uint32_t)(third) - 1u : 4u))   /* 1..60. third: 3, 4, or 0 for none */
+void band_chord(int cue, int lay, f32 ticks);    /* cue 0: whatever is heard on it by then */
+void band_tick(f32 dticks, f32 where);
+#define SEQ_BAND 4                               /* Voice.seq of what it plays (1 the loop's, 2 the 808's, 3 a pattern's) */
+void eng_band_on(int part, int note, int vel, f32 gain);
+void eng_band_off(int part, int note);
+int eng_band_heard(int lay);                     /* the cue for the notes held on BAND now */
+int eng_band_as(int lay, int *algo, f32 k[4], f32 *gain);        /* how it stands, in hand (0) or as a layer; 0: not heard */
+void eng_post_band(int cue, int ms);
+/* inst_mochi.c: a key of it, which BAND's chords are played on */
+void mochi_note(Voice *v, const Blk *b);
+void mochi_render(Voice *v, const Blk *b, f32 *out, int n);
+
+/* ui.c: a word or a number into a line; the end of it is given */
+char *put_s(char *d, const char *s);
+char *put_i(char *d, int v);
 
 /* scale helper shared by UI and engine */
 int scale_snap(int note);

@@ -229,9 +229,17 @@ static void grand_render(Voice *v, const Blk *b, f32 *out, int n)
     }
 }
 
-static void mochi_note(Voice *v, const Blk *b)
+/* BAND's chords are these tines and reeds too, each of its styles on one of them: without the box, and its knobs its own */
+#define BANDS(v) (PART_INST((v)->part) == I_BAND)
+static inline const Kind *kind_of(const Voice *v, const Blk *b)
 {
-    const Kind *K = &KIND[(uint32_t)b->algo < NALGO ? b->algo : 0];
+    static const uint8_t KEYS[8] = {1, 0, 5, 4, 4, 2, 6, 1};     /* LO-FI SUITCASE, SOUL STAGE, BOSSA VELVET, DISCO WURLY ... */
+    return &KIND[BANDS(v) ? KEYS[b->algo & 7] : (uint32_t)b->algo < NALGO ? b->algo : 0];
+}
+
+void mochi_note(Voice *v, const Blk *b)
+{
+    const Kind *K = kind_of(v, b);
     f32 x = (f32)v->vel * (1.0f / 127.0f), key = v->target, a, hang;
     uint32_t h = (uint32_t)(v->note * 2654435761u) >> 8;
     f32 odd = (f32)(h & 0xFFFFu) * (1.0f / 65535.0f) - 0.5f;             /* no two tines hang quite alike: this key's own */
@@ -247,7 +255,7 @@ static void mochi_note(Voice *v, const Blk *b)
     else
         a = 5.8f * exp2fx(-maxf(key - 40.0f, 0.0f) * (1.0f / 11.0f) + maxf(key - 76.0f, 0.0f) * 0.045f);
     v->s[11] = K->reed ? 1.0f / (0.55f + minf(a, 3.2f) * 0.42f) : 1.0f / (0.22f + a * 0.48f);       /* (the high tines hardly swing: brought up level, as the pickups are set to) */
-    a *= K->swing * E.bark * x * sqrtfx(x);
+    a *= K->swing * (BANDS(v) ? 1.0f : E.bark) * x * sqrtfx(x);
     v->u[2] = 0;
     v->s[0] = 0.0f; v->s[1] = 1.0f;
     v->s[2] = 0.0f; v->s[3] = 1.0f;
@@ -270,11 +278,11 @@ static inline void turn(f32 *s, f32 c, f32 n)    /* a sine and its cosine, one s
     s[0] = x;
 }
 
-static H1_RAM void mochi_render(Voice *v, const Blk *b, f32 *out, int n)
+H1_RAM void mochi_render(Voice *v, const Blk *b, f32 *out, int n)
 {
-    const Kind *K = &KIND[(uint32_t)b->algo < NALGO ? b->algo : 0];
+    const Kind *K = kind_of(v, b);
     f32 key = v->pitch + b->bend, w = minf(mtof(key) * b->isr, 0.4f), wb = w * (K->reed ? 4.7f : 7.3f), wt = w + 0.55f * b->isr;
-    f32 c0 = cos_turns(w), s0 = tsin(w), c2 = cos_turns(wt), s2 = tsin(wt), c1, s1, iw, ib, dbs, kd, kb, off = v->s[10], lev, kt, tk;
+    f32 c0 = cos_turns(w), s0 = tsin(w), c2 = cos_turns(wt), s2 = tsin(wt), c1, s1, iw, ib, dbs, kd, kb, off = v->s[10], lev, kt, tk, bell = E.bell;
     int i;
     v->vk = 1.0f;                                /* (the touch is in the swing: neither the core's low-pass nor its gain) */
     if (v->u[2]) {
@@ -295,8 +303,12 @@ static H1_RAM void mochi_render(Voice *v, const Blk *b, f32 *out, int n)
     iw = K->reed ? 0.0f : 1.0f;
     ib = K->reed ? 0.0f : 7.3f;
     lev = v->s[11] * (K->reed ? 1.45f : 1.5f);
+    if (BANDS(v)) {                              /* (K3, CHORDS: how loud they are) */
+        bell = 1.0f;
+        lev *= b->k[2] * b->k[2] * 1.78f;
+    }
     for (i = 0; i < n; i++) {
-        f32 u, du, q, y, a = v->s[6], e = v->s[7] * E.bell, g;
+        f32 u, du, q, y, a = v->s[6], e = v->s[7] * bell, g;
         turn(&v->s[0], c0, s0);
         turn(&v->s[2], c1, s1);
         turn(&v->s[4], c2, s2);
@@ -316,7 +328,7 @@ static H1_RAM void mochi_render(Voice *v, const Blk *b, f32 *out, int n)
         v->s[12] += (noise_s(&v->u[0]) * v->s[8] - v->s[12]) * tk;         /* the hammer's tip, through the harp */
         g = v->u[1] < 48u ? (f32)v->u[1] * (1.0f / 48.0f) : 1.0f;        /* (the tip is on it for a millisecond) */
         v->u[1]++;
-        out[i] = (y * g + v->s[12] * E.bell) * lev;
+        out[i] = (y * g + v->s[12] * bell) * lev;
     }
     /* the sines, held to one (rounding would let them grow) */
     for (i = 0; i < 6; i += 2) {
