@@ -466,6 +466,110 @@ static void led(int band)
     CHECK(!again, "and it is the same every time round");
 }
 
+static int looping(void) { SeqInfo q; eng_seq_info(&q); return q.loop_state == LOOP_PLAY; }
+/* PLAY brings back what it stopped, and nothing else. pr: with a progression, else a chord by hand and the band goes on */
+static void back(int lay, int pr)
+{
+    uint32_t m;
+    int i, want = pr ? 4 : 0;
+#define PLAYED (hold(H1_BTN_PLAY, 40), go(300))
+#define SILENT (none() && !band_running() && !chords_running())
+#define GOING (band_running() && chords_running() == pr && held(1, &m) == want)
+    fresh(I_BAND);
+    st.seq[6] = (uint8_t)lay;
+    prog(pr ? 2 : 0);
+    inst(0);
+    PLAYED;
+    CHECK(SILENT, "B-SIDE never played: PLAY elsewhere doesn't bring it");
+    PLAYED;
+    inst(I_BAND);
+    key(9);
+    go(1300);
+    inst(0);
+    CHECK(GOING, "B-SIDE goes on under another");
+    for (i = 0; i < 3; i++) {
+        PLAYED;
+        CHECK(SILENT, "PLAY stops it");
+        go(500);
+        if (i == 1) inst(4);                     /* (from a third one, a kit) */
+        PLAYED;
+        CHECK(GOING, "and PLAY again brings it back");
+        CHECK(!pr || m == AX[0], "from its first chord");
+        go(1000);
+        CHECK(!pr || (held(1, &m) == 4 && m == AX[1]), "and it goes on, on the bar");
+    }
+    PLAYED;
+    hold(H1_BTN_HOME, 800);
+    PLAYED;
+    CHECK(SILENT, "HUSH, and it is gone");
+    PLAYED;
+    inst(I_BAND);
+    key(7); go(200);
+    PLAYED;
+    CHECK(SILENT, "stopped in B-SIDE");
+    PLAYED;
+    CHECK(GOING, "PLAY there starts it again");
+    PLAYED;
+    inst(0);
+    PLAYED;
+    CHECK(SILENT, "but stopped there and left, it is over");
+    PLAYED;
+    hold(H1_BTN_REC, 40);                        /* with a loop of another instrument's: both, together */
+    st.seq[1] = 0;
+    key(9);
+    for (i = 0; i < 400 && !looping(); i++) go(10);
+    PLAYED;
+    CHECK(!looping(), "a loop, stopped");
+    PLAYED;
+    CHECK(looping() && !band_running(), "and PLAY has the loop alone");
+    inst(I_BAND);
+    key(7); go(300);
+    inst(0);
+    CHECK(GOING && looping(), "the loop and B-SIDE");
+    PLAYED;
+    CHECK(SILENT && !looping(), "PLAY stops both");
+    PLAYED;
+    CHECK(GOING && looping(), "and brings both");
+    go(1000);
+    CHECK(!pr || (held(1, &m) == 4 && m == AX[1]), "the progression on the loop's bars");
+    PLAYED;
+    CHECK(SILENT && !looping(), "and stops both");
+}
+static void back_plain(void)                     /* a progression with no band */
+{
+    fresh(0);
+    hold(H1_BTN_ARP, 700);
+    prog(2);
+    key(9); go(1200);
+    PLAYED;
+    CHECK(none(), "PLAY stops it");
+    PLAYED;
+    CHECK(is(0, AX[0]) && chords_running() && !band_running(), "and brings it back, from the first chord");
+    PLAYED;
+    inst(1);
+    PLAYED;
+    CHECK(none() && !chords_running(), "not on another instrument");
+    fresh(0);
+    PLAYED;
+    CHECK(none(), "nor after starting afresh");
+}
+static void back_layer(void)                     /* B-SIDE as a layer: the loop brings it, once */
+{
+    uint32_t m;
+    int i;
+    fresh(I_BAND);
+    st.seq[6] = 1; st.seq[1] = 1;
+    prog(2);
+    hold(H1_BTN_REC, 40);
+    key(7);
+    for (i = 0; i < 600 && !looping(); i++) go(10);
+    inst(0); go(500);
+    PLAYED; CHECK(SILENT && !looping(), "a layer of it stops");
+    PLAYED;
+    CHECK(looping() && band_running() && !chords_running() && held(1, &m) == 4, "and comes back as the layer, not twice");
+    PLAYED;
+}
+
 int main(void)
 {
     int c;
@@ -474,6 +578,10 @@ int main(void)
         solo(c, 0, 40);
         solo(c, 14, 100);
     }
+    for (c = 0; c < 4; c++)
+        back(c & 1, c >> 1);
+    back_plain();
+    back_layer();
     led(0);
     led(1);
     plain();

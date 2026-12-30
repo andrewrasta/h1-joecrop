@@ -457,7 +457,10 @@ void chords_init(void);
 int chords_kept(void);                           /* another instrument is about to be in hand: 1, BAND's progression goes on */
 int chords_running(void);                        /* a progression plays by itself */
 int chords_hold(int home);                       /* ARP held: CHORDS on or off, or BAND's river; 0 BAND, 1 done, 2 a kit has none */
-int chords_play(int idle);                       /* PLAY: 1, that was all it had to do (idle: 1 nothing else goes, 2 nor is anything there to play) */
+int chords_play(int idle, int stops);            /* PLAY: 1, that was all it had to do (idle: 1 nothing goes, 2 nor is anything there to
+                                                  * play; stops: what goes stops now, and the next PLAY brings it back) */
+void chords_forget(void);                        /* no, it does not */
+void ui_say(const char *s);                      /* a word at the bottom of the screen */
 void chords_taken(void);                         /* the loop has just closed on what it plays */
 uint8_t *chords_strum(void);                     /* STRUM, where the ARP page has it in GATE's place; else 0 */
 int ui_told(void);                               /* a word is up at the bottom of the screen */
@@ -501,6 +504,7 @@ int band_running(void);
 f32 band_bar(void);                              /* ticks into the bar */
 void band_start(void);
 void band_stop(void);
+int band_lay(void);                              /* the layer its chord came from, 0: played */
 #define CUE(pc, fifth, third) (1u + (uint32_t)(pc) % 12u + 12u * ((fifth) == 6 ? 0u : (fifth) == 8 ? 1u : (third) ? (uint32_t)(third) - 1u : 4u))   /* 1..60. third: 3, 4, or 0 for none */
 void band_chord(int cue, int lay, f32 ticks);    /* cue 0: whatever is heard on it by then */
 void band_tick(f32 dticks, f32 where);

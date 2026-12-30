@@ -332,6 +332,9 @@ to voices with `seq` `SEQ_PROG`, on B-SIDE's part, which no take, no key's light
 instrument changes is handed over (`inst_leave`). A take that closes ends it at that bar line (`eng_take_ends`), or, closed by
 hand after the line, at the next one, and leaves out the chord it had just gone on to (`prog_late`).
 
+PLAY remembers what it stopped (`C.back`, `chords_play`): `EV_PLAY` with 1 starts the band whatever is in hand. A band that a
+layer of the loop was playing (`band_lay`) is left to the loop.
+
 COLOR, SPREAD, STRUM, PROG and SET are kept in `mix[1]` and `mix[2]` of the first instrument and of the second, bytes
 that were zero in every state before (`chords_pack`). Up to 0.8.0 six of the sets were songs: `unpack` makes them PROGs.
 

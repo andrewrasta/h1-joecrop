@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+**PLAY brings back what it stopped.** Stop B-SIDE while you play another instrument, and PLAY starts it again: the band, its
+progression from the first chord, and the loop if there is one, together. Stop it with B-SIDE in hand, or press HUSH, and
+it stays away. A progression on any other instrument comes back the same way.
+
 ## 0.9.0
 
 Identity `FM-1_483000900`. It installs over 0.8.0.

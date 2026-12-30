@@ -3197,7 +3197,7 @@ static void handle(uint32_t e)
         }
         if (!beat_on() && (!beat_empty() || cur_i == INST_808))
             beat_start(0.0f);
-        if (cur_i == I_BAND)
+        if (cur_i == I_BAND || a)                /* (a: it was stopped with PLAY) */
             band_start();
         switch (st.seq[0] == SEQ_STEP ? LOOP_IDLE : loop_state) {
         case LOOP_EMPTY:

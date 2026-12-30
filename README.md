@@ -475,8 +475,8 @@ You can also hold F#, G# or A# while you press a white key. With HOLD on, tap th
 
 **Progressions.** Turn PROG off FREE and tap a white key: the progression starts from that chord and goes on by one every
 bar, with no key held. The row at the bottom shows four bars of it, with a box round the chord that sounds. Tap another key to
-jump there, D# and C# to step on and back, and F#, G# or A# to change the chord that sounds. PLAY stops it, and so do
-HUSH and PROG on FREE.
+jump there, D# and C# to step on and back, and F#, G# or A# to change the chord that sounds. PLAY stops it, and PLAY again
+starts it from its first chord. HUSH and PROG on FREE stop it for good.
 
 - **OWN** is the set's own usual order
 - The others go with any set: I-V-VI-IV is C G Am F on MAJOR and C Gm Am F on MIXOLYDIAN
@@ -543,7 +543,7 @@ on anything. The octave keys are then the solo's.
 | KNOB 3, KEYS | The instrument that plays the chords: MOCHI, COZY, KOI, TIDE, PIP, URCHIN, TWANG, LAVA, KNOT, INK, BARD, TURBO. Each click is the next one, and it goes round |
 | KNOB 4, BUSY | How much the drums and the bass play, from the bare beat up |
 | OCT − and OCT + | The chords' octave |
-| PLAY | Stops the band and its progression, from any instrument. With B-SIDE in hand it starts it again: with a progression on PROG and nothing recorded, from its first chord |
+| PLAY | Stops the band and its progression, from any instrument, and pressed again brings them back, from the first chord, with the loop if there is one. To be done with it, stop it while B-SIDE is in hand, or press HUSH (hold HOME): then PLAY on another instrument leaves it out |
 | Hold ARP, or HOME | The chords' river, where the knobs are COLOR, SPREAD, PROG and SET. Again: the records. The ARP page's KNOB 4 is STRUM |
 
 The chords sound the way you left the instrument on KEYS: its algorithm, its knobs, its volume. ENV, LFO and FX in
