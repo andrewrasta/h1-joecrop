@@ -243,10 +243,7 @@ each one's top allows. A ringing hit keeps its start and a short stretch that re
 
 ## MOCHI
 
-MOCHI holds no recording but a hammer. Its GRAND is a table of overtones, and the first 60 ms of the hammer, measured from
-18 notes of VCSL's *Grand Piano, Steinway B* (CC0 1.0, Versilian Studios LLC) by `tools/mock/mochi`.
-
-Its electric pianos are formulas whose numbers were fitted to recordings of two real ones:
+MOCHI holds no recording. Its electric pianos are formulas whose numbers were fitted to recordings of two real ones:
 
 | Recordings | By | Licence |
 |---|---|---|

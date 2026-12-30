@@ -58,6 +58,8 @@ below because the route differs:
 - [ ] B-SIDE: a chord starts the records, on every style; no crackle with BUSY at 100, a chord held and another instrument played
       over it. DRUMS and BASS at 0 stop a record each, PLAY both, and nothing hangs. A chord let go of rings on under the fill of the eighth bar. A loop of four chords under another
       instrument: the bass is on the right root every time round, in the bar.
+- [ ] CHORDS, PROG on I-V-VI-IV: a tap starts it, a chord a bar, and PLAY stops it. The same on B-SIDE, then another
+      instrument over it: the chords and the band go on, in time, with BUSY at 100 and no crackle, and three notes held at once all sound.
 - [ ] No crackle or dropouts with eight notes held on the heavy instruments (TWANG, BARD, KOI),
       with ECHO and SPACE turned up.
 - [ ] MASTER goes from silent to full without clicks. Headphones and the speaker both play. The

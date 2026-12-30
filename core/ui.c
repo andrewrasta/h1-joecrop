@@ -89,6 +89,7 @@ const PageDef pages[NPAGE] = {
     {"MASTER", {{"REVERB", PK_PCT, 100, 0, 0, 0}, {"SIZE", PK_PCT, 100, 0, 0, 0},
                 {"DAMP", PK_PCT, 100, 0, 0, 0}, {"FILTER", PK_PCT, 100, 0, -50, 0}}},
 };
+static const ParamDef P_STRUM = {"STRUM", PK_PCT, 100, 0, 0, 0};
 static const ParamDef P_GRID = {"GRID", PK_ENUM, 2, 0, 0, O_GRID};
 
 /* where each page's button sits on the panel: column 0..5, row 0..1 */
@@ -96,6 +97,8 @@ static const uint8_t PAGE_AT[PG_BUTTONS][2] = {{0, 1}, {0, 0}, {1, 0}, {2, 0}, {
 
 SMALL const ParamDef *page_param(int pg, int i)
 {
+    if (pg == PG_ARP && i == 3 && chords_strum())
+        return &P_STRUM;
     if (pg == PG_SEQ && i == 3 && st.seq[0] == SEQ_STEP)
         return &P_GRID;
     if (pg == PG_LFO && i == 1 && st.ip[sound_inst()].lfo[1] >= LFO_SYNC)
@@ -109,7 +112,7 @@ SMALL uint8_t *page_value(int pg, int i)
 {
     InstParams *ip = &st.ip[pg == PG_ARP ? st.inst : sound_inst()];
     switch (pg) {
-    case PG_ARP: return &ip->arp[i];
+    case PG_ARP: return i == 3 && chords_strum() ? chords_strum() : &ip->arp[i];
     case PG_LFO: return &ip->lfo[i];
     case PG_ENV: return &ip->env[i];
     case PG_FX: return i == 1 ? &st.seq[7] : &ip->fx[i];
@@ -322,9 +325,13 @@ SMALL static int accel(int enc, int d)
 SMALL static APART void set_instrument(int i)
 {
     int hint = seq.mode == SEQ_LOOP && (seq.loop_state == LOOP_PLAY || seq.loop_state == LOOP_IDLE);
-    chords_stop();
-    st.inst = (uint8_t)i;
+    if (i == st.inst)
+        chords_stop();
+    else if (chords_kept())
+        i |= 128;
     eng_post(EV_INST, i);
+    i &= 127;
+    st.inst = (uint8_t)i;
     name_t = 0.0f;
     page = PG_HOME;
     vis.fresh = 1;
@@ -610,7 +617,7 @@ static int slot_hand(void) { return slot_used && (btn_held & (1u << H1_BTN_SAVE 
 static int slot_btn(void) { return btn_held >> H1_BTN_SAVE & 1u ? H1_BTN_SAVE : H1_BTN_SEL; }
 static int slot_view(void) { return slot_hand() && btn_fired[slot_btn()]; }
 static int slot_clearing(void) { return slot_btn() == H1_BTN_SAVE && (btn_held >> H1_BTN_REC & 1u); }
-static int slot_stopped(void) { return !beat_on() && !band_running() && !seq.playing && seq.loop_state < LOOP_REC; }
+static int slot_stopped(void) { return !chords_running() && !beat_on() && !band_running() && !seq.playing && seq.loop_state < LOOP_REC; }
 SMALL static void slot_read(int i)
 {
     uint32_t n = 0;
@@ -1632,6 +1639,16 @@ static int step_cursor_live(void)
     return seq.mode == SEQ_STEP && seq.write && (page == PG_HOME || (page == PG_SEQ && !seq.playing));
 }
 
+static void play(void)
+{
+    int idle = seq_running() || seq.loop_state == LOOP_ARMED ? 0 : 1, i;
+    if (idle && seq.loop_state == LOOP_EMPTY && st.seq[0] != SEQ_STEP)
+        for (idle = 2, i = 0; i < NSTEP; i++)
+            if (st.steps[i][0])
+                idle = 1;
+    if (!chords_play(idle))
+        eng_post(EV_PLAY, 0);
+}
 SMALL void h1_button(int btn, int down)
 {
     if (btn < 0 || btn >= H1_NBTN)
@@ -1641,7 +1658,7 @@ SMALL void h1_button(int btn, int down)
         if (btn == H1_BTN_PLAY) {
             layview_pin();
             if (lv_defer && !lv_used && !btn_fired[btn])
-                eng_post(EV_PLAY, 0);
+                play();
             if (!lv_pin)
                 lv_play = 0;
             lv_defer = 0;
@@ -1751,7 +1768,7 @@ SMALL void h1_button(int btn, int down)
         lv_play = st.seq[6];                     /* LAYERS: held, the layer view */
         lv_defer = lv_play && seq_running();     /* (running: it stops on the way up, if PLAY was only tapped) */
         if (!lv_defer)
-            eng_post(EV_PLAY, 0);
+            play();
         break;
     case H1_BTN_OCTDN:
         octave((btn_held & (1u << H1_BTN_OCTUP)) ? 0 : -1);
@@ -1899,16 +1916,14 @@ SMALL static APART void holds(void)
         mark_dirty();
     }
     if ((btn_held & (1u << H1_BTN_ARP)) && !btn_fired[H1_BTN_ARP] && now - btn_ms[H1_BTN_ARP] > 550u) {
+        int i;
         btn_fired[H1_BTN_ARP] = 1;
-        if (st.inst != I_BAND)
-            chords_toggle();
-        if (st.inst == I_BAND)
-            toast("ALWAYS CHORDS", 0, 0, 0, -1);
-        else if (chords_on() && !chords_live()) {
-            chords_toggle();                     /* (a kit's keys are its drums) */
+        i = chords_hold(page == PG_HOME);
+        if (i == 2)
             toast("DRUMS: NO CHORDS", 0, 0, 0, -1);
-        } else {
-            toast(chords_on() ? "CHORDS ON" : "CHORDS OFF", 0, 0, 0, -1);
+        else {
+            if (i)
+                toast(chords_on() ? "CHORDS ON" : "CHORDS OFF", 0, 0, 0, -1);
             page = PG_HOME;
             vis.fresh = 1;
         }
@@ -2099,6 +2114,8 @@ SMALL static APART void set_param(int i, int v)
     }
     if (page == PG_MASTER)
         mfx_pack();
+    if (page == PG_ARP)
+        chords_pack();                           /* (STRUM is there) */
     mark_dirty();
 }
 
@@ -2350,6 +2367,7 @@ SMALL static void draw_hud(void)
     }
 }
 
+int ui_told(void) { return toast_s[0] && toast_t < 1.24f; }
 SMALL static void draw_toast(void)
 {
     f32 a = 1.0f - smooth01((toast_t - 0.9f) / 0.35f), y = 206.0f, w;
@@ -2829,7 +2847,10 @@ SMALL void ui_frame(uint32_t now_ms)
 
     eng_snapshot(&vis);
     chords_beat(vis.beat);
+    i = seq.loop_state;
     eng_seq_info(&seq);
+    if ((i == LOOP_REC || i == LOOP_DUB) && seq.loop_state == LOOP_PLAY && chords_live())
+        chords_taken();                          /* (a progression recorded: the loop has it from here) */
     if (seq.write != seq_write_was) {
         seq_write_was = seq.write;
         toast(seq.write ? "WRITE" : "WRITE OFF", 0, 0, 0, -1);
@@ -3156,7 +3177,7 @@ SMALL uint32_t h1_button_leds(void)
     if (st.keys[3]) m |= 1u << H1_BTN_SEL;
     if (s == LOOP_PLAY || s == LOOP_DUB || s == LOOP_REC) m |= 1u << H1_BTN_PLAY;
     if (s == LOOP_REC || s == LOOP_DUB || (s == LOOP_ARMED && beat_pulse() > 0.7f)) m |= 1u << H1_BTN_REC;
-    if (beat_on() || band_running()) m |= 1u << H1_BTN_PLAY;
+    if (beat_on() || band_running() || chords_running()) m |= 1u << H1_BTN_PLAY;
     if (beat_live() && beat_recording()) m |= 1u << H1_BTN_REC;
     if (seq.playing || seq.loop_state >= LOOP_REC) m |= 1u << H1_BTN_PLAY;
     if (seq.mode == SEQ_STEP && seq.write) m |= 1u << H1_BTN_REC;

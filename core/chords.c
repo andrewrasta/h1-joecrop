@@ -5,8 +5,10 @@
  *   K1 COLOR   what is made of each: from bare fifths by triads, sevenths and elevenths to stacks of fourths,
  *              and the chord a fifth up over the key's own bass (C/F)
  *   K2 SPREAD  how the four notes are set: close, turned over, or opened out (place)
- *   K3 STRUM   how far apart they are struck, the lowest first
+ *   K3 PROG    the order they go in. FREE is by hand; with any other one key starts it, and it goes on by one every bar
+ *              itself, each chord led from the last as a hand would (lead)
  *   K4 SET     which seven chords the white keys have (SETS below), and the order they are often played in
+ *   STRUM, on the ARP page while that is off: how far apart they are struck, the lowest first
  *
  *   C# D#      back, and on, through the set's order; held, on again every bar. C# first undoes what F# G# A# did
  *   F# G# A#   held under a key, or struck over the chord held: minor or major, a seventh, suspended
@@ -77,14 +79,17 @@ static const Set SETS[] = {
     {"OMNIBUS", "1234567", IN_MAJOR, FREE, {c(0, M), c(1, O), c(2, m), c(3, O), c(4, m), c(5, M), c(7, D)}},
     {"CHROMATIC BASS", "1234567", 0, FREE, {c(0, M), c(0, M), c(0, M), c(0, M), c(0, M), c(0, M), c(7, D)}},
     {"BLUES", "1415", 0, 0, {c(0, D), c(2, m), c(4, m), c(5, D), c(7, D), c(9, D), c(6, O)}},
-    {"I-V-VI-IV", "1564", IN_MAJOR, 0, DIATONIC},
-    {"II-V-I", "2511", IN_MAJOR, 0, DIATONIC},
-    {"50S", "1645", IN_MAJOR, 0, DIATONIC},
-    {"CANON", "15634145", IN_MAJOR, 0, DIATONIC},
-    {"12 BAR", "111144115415", 0, 0, {c(0, D), c(2, m), c(4, m), c(5, D), c(7, D), c(9, D), c(6, O)}},
-    {"ROYAL ROAD", "4536", IN_MAJOR, 0, DIATONIC},
 };
 #define NSET ((int)(sizeof SETS / sizeof SETS[0]))
+/* PROG, the order they go in. FREE: played by hand, and what is lit is the set's own order; from OWN on it plays by itself */
+enum { FREE_HAND, OWN, SONGS };
+static const struct { const char *name, *order; } PROGS[] = {
+    {"FREE", 0}, {"OWN", 0}, {"I-V-VI-IV", "1564"}, {"II-V-I", "2511"}, {"50S", "1645"}, {"CANON", "15634145"},
+    {"12 BAR", "111144115415"}, {"ROYAL ROAD", "4536"},
+    {"VI-IV-I-V", "6415"}, {"IV-I-V-VI", "4156"}, {"I-IV-VI-V", "1465"}, {"I-VI-II-V", "1625"}, {"VI-IV-V-I", "6451"},
+    {"I-III-IV-V", "1345"}, {"I-IV-V-IV", "1454"}, {"VI-V-IV-V", "6545"}, {"IV-III-VI-I", "4361"},
+    {"8 BAR", "15441545"}, {"AUTUMN", "25147366"}};
+#define NPROG ((int)(sizeof PROGS / sizeof PROGS[0]))
 static const Set BY_SCALE[2] = {
     {"MINOR", "", IN_MINOR, 5, {c(0, m), c(2, H), c(3, M), c(5, m), c(7, m), c(8, M), c(10, D)}},
     {"DORIAN", "", IN_DORIAN, 1, {c(0, m), c(2, m), c(3, M), c(5, D), c(7, m), c(9, H), c(10, M)}}};
@@ -108,7 +113,13 @@ typedef struct ChEv {
 static struct {
     uint8_t on, hide;            /* hide: the instrument's own picture, the chords still on */
     uint8_t river;               /* BAND, where they always are: the river is up, not the records */
-    uint8_t k[4];
+    uint8_t k[4], strum;
+    uint8_t run;                 /* a progression plays by itself: no key has to be down */
+    uint8_t home;                /* BAND started it: it goes on under any other instrument */
+    uint8_t own;                 /* the chord that sounds is BAND's own (EV_PROG), not the hand's */
+    uint8_t last;                /* the loop has it: it stops at the next bar line */
+    uint8_t seen;                /* its drums have been heard to run: once they stop, so does it */
+    int8_t oct;                  /* OCT, as it was when another instrument took it over */
     uint8_t alt;                 /* F# G# A# down now: MOD_ bits */
     int8_t pos;                  /* where in the set's order, -1: before it */
     f32 beats, beat_was;         /* since C# or D# went down */
@@ -123,7 +134,7 @@ static struct {
     uint32_t n, crab_t;          /* chords so far; when it came */
     uint32_t rng;
     f32 bird_x, bird_air, step, crab_x, crab_legs;
-} C = {.k = {SEVENTH, OPEN, 25, 0}, .pos = -1, .key = -1, .go = -1, .rng = 0x5EA51DE1u, .bird_x = 40.0f, .crab_x = 22.0f};
+} C = {.k = {SEVENTH, OPEN, 0, 0}, .strum = 25, .pos = -1, .key = -1, .go = -1, .rng = 0x5EA51DE1u, .bird_x = 40.0f, .crab_x = 22.0f};
 static ChEv ring[NEV];
 static uint32_t now;
 #define EVN(i) (&ring[(uint32_t)(i) % NEV])
@@ -131,11 +142,9 @@ static uint32_t now;
 
 /* ---- the chords ----------------------------------------------------------------------------- */
 int chords_on(void) { return C.on; }
-int chords_live(void)                            /* (a drum kit's keys stay its drums) */
-{
-    const InstDef *d = insts[st.inst];
-    return st.inst == I_BAND || (C.on && d != &inst_bonk && d != &inst_tilt && d != &inst_plunk && !beat_live());
-}
+static int away(void) { return C.run && C.home && st.inst != I_BAND; }        /* BAND plays by itself, and another is in hand: its keys are notes */
+static int kit(void) { const InstDef *d = insts[st.inst]; return d == &inst_bonk || d == &inst_tilt || d == &inst_plunk; }
+int chords_live(void) { return st.inst == I_BAND || (C.on && !away() && !kit() && !beat_live()); }       /* (a drum kit's keys stay its drums) */
 int chords_view(void) { return st.inst == I_BAND ? C.river : chords_live() && !C.hide; }
 void chords_flip(void) { if (st.inst == I_BAND) C.river ^= 1; else C.hide ^= 1; }
 
@@ -245,7 +254,7 @@ SMALL static void make(int deg, int mod, Chord *h)
     else if (col == SUS2 && !HAS(2)) col = SUS4;
     if (bass && (col == POWER || col >= FOURTHS)) col = TRIAD;
     h->root = (root > 6 ? root - 12 : root) + r;
-    h->pin = IS_WALK(s) || over || st.inst == I_BAND;            /* (BAND: the root stays under them, so it can be heard) */
+    h->pin = IS_WALK(s) || over || st.inst == I_BAND || away();            /* (BAND: the root stays under them, so it can be heard) */
     if (!over) {
         iv[0] = 0; iv[1] = t[0]; iv[2] = t[1]; iv[3] = 12;       /* (a triad: the root twice) */
         switch (col) {
@@ -380,6 +389,64 @@ SMALL static void place(const Chord *h, uint8_t *to)
         to[i] = (uint8_t)(48 + h->root + n[i]);
 }
 
+/* A progression: not each chord the same shape over its own root, but the way a hand goes from one to the next. Each is
+ * fitted to where the home chord lies in this SPREAD: a note goes to the nearest place to one of its four, all four the
+ * least way in all, so notes in common stay and the others move a step or two. Fitted to that, and not to the chord before,
+ * it is the same every time round. BAND's bass has the root, so any note may be the lowest; without one the root goes under. */
+SMALL static void lead(const Chord *h, uint8_t *to)
+{
+    Chord home;
+    uint8_t at[NV];
+    int n[NV], x[NV], p, i, j, best = 1 << 20, k0 = C.k[0], under = (st.inst != I_BAND && !away()) || st.seq[0] == SEQ_STEP
+        || C.k[1] == LOWROOT || KNOBS_NOW(I_BAND)[1] == 0;
+    if (k0 == SLASH)
+        C.k[0] = SEVENTH;
+    make(0, 0, &home);
+    C.k[0] = (uint8_t)k0;
+    home.pin |= (uint8_t)under;                  /* (its root under it too) */
+    place(&home, at);
+    for (i = 0; i < NV; i++)
+        n[i] = h->iv[i];
+    sort(n);
+    for (p = 0; p < 256; p++) {                  /* (which of the home chord's each goes to, two bits a note) */
+        int used = 0, cost = 0;
+        for (i = 0; i < NV; i++) {
+            int slot = p >> 2 * i & 3, d = 48 + h->root + n[i] - at[slot] + 120, low = under && !i ? 9 : 6;
+            d = (d + low) % 12 - low;
+            used |= 1 << slot;
+            x[i] = at[slot] + d;
+            cost += d * d;
+        }
+        if (used != 15 || (under && (p & 3)))
+            continue;
+        for (i = 0; i < NV; i++)
+            for (j = 0; j < i; j++) {
+                int d = x[i] - x[j];
+                if (d == 0 || (under && !j && d < 3))
+                    cost += 1000;                /* (one note, or one under the root) */
+                else if (d == 1 || d == -1)
+                    cost += 12;                  /* (a semitone rubs) */
+            }
+        if (cost < best) {
+            best = cost;
+            for (i = 0; i < NV; i++)
+                to[i] = (uint8_t)x[i];
+        }
+    }
+    for (i = 0; i < NV; i++)
+        n[i] = to[i];
+    sort(n);
+    for (i = 0; i < NV; i++)
+        to[i] = (uint8_t)n[i];
+}
+SMALL static void lay_out(const Chord *h, uint8_t *to)
+{
+    if (C.k[2])
+        lead(h, to);
+    else
+        place(h, to);
+}
+
 static int hold_on(void) { return st.keys[3] == 1 || (st.keys[3] == 2 && st.ip[st.inst].arp[0]); }
 
 static int ahead;                                /* ms until the beat a chord is struck for (chords_beat) */
@@ -387,8 +454,12 @@ static void let_go(int key_too)                  /* the notes sent, taken back *
 {
     int v;
     if (C.key >= 0)
-        for (v = 0; v < NV; v++)
-            eng_post_off(C.out[v], ahead);
+        for (v = 0; v < NV; v++) {
+            if (C.own)
+                eng_post_prog(C.out[v], 0, ahead);
+            else
+                eng_post_off(C.out[v], ahead);
+        }
     if (key_too && C.n && EVN(C.n - 1)->off == HELD)
         EVN(C.n - 1)->off = now;
     C.key = -1;
@@ -399,29 +470,51 @@ static void let_go(int key_too)                  /* the notes sent, taken back *
 }
 SMALL void chords_stop(void)
 {
-    if (C.latched)
+    if (C.latched || C.run)
         eng_post(EV_UNLATCH, 0);
     let_go(1);
+    C.run = 0;
 }
-/* The four knobs are saved in the first two instruments' spare bytes, each 1 up: a state from before CHORDS has zeros
- * there, and takes them as new. (Whether CHORDS is on is not kept: h1 starts with it off.) */
+/* another instrument is about to be in hand. BAND's progression goes on under it: what sounds is handed over (EV_INST) */
+SMALL int chords_kept(void)
+{
+    if (!C.run || !C.home) {
+        chords_stop();
+        return 0;
+    }
+    C.go = -1;
+    if (st.inst != I_BAND)
+        return 0;
+    C.oct = st.octave;
+    C.own = 1;
+    return 1;
+}
+int chords_running(void) { return C.run; }
+/* The four knobs and STRUM are saved in the first two instruments' spare bytes, each 1 up: a state from before CHORDS has
+ * zeros there, and takes them as new. One of 0.8.0 or before has no PROG, and its last six SETs were songs. */
 SMALL void chords_pack(void)
 {
     st.ip[0].mix[1] = (uint8_t)((C.k[0] | C.k[1] << 4) + 1);
-    st.ip[0].mix[2] = (uint8_t)(C.k[2] + 1);
+    st.ip[0].mix[2] = (uint8_t)(C.strum + 1);
     st.ip[1].mix[1] = (uint8_t)(C.k[3] + 1);
+    st.ip[1].mix[2] = (uint8_t)(C.k[2] + 1);
 }
 SMALL static void unpack(void)
 {
-    int a = st.ip[0].mix[1] - 1, b = st.ip[0].mix[2] - 1, c = st.ip[1].mix[1] - 1;
+    int a = st.ip[0].mix[1] - 1, b = st.ip[0].mix[2] - 1, c = st.ip[1].mix[1] - 1, p = st.ip[1].mix[2] - 1;
     C.k[0] = (uint8_t)(a >= 0 && (a & 15) < NCOLOR ? a & 15 : SEVENTH);
     C.k[1] = (uint8_t)(a >= 0 && a >> 4 < NSPREAD ? a >> 4 : OPEN);
-    C.k[2] = (uint8_t)(b >= 0 && b <= 100 ? b : 25);
+    C.strum = (uint8_t)(b >= 0 && b <= 100 ? b : 25);
+    if (p < 0 && c >= 20 && c < 26) {            /* (a song: its order, over the same chords) */
+        p = c - 20 + SONGS;
+        c = p == 6 ? 19 : 0;                     /* 12 BAR's are BLUES */
+    }
+    C.k[2] = (uint8_t)(p >= 0 && p < NPROG ? p : FREE_HAND);
     C.k[3] = (uint8_t)(c >= 0 && c < NSET ? c : 0);
 }
 SMALL void chords_init(void)
 {
-    C.on = C.hide = C.river = C.latched = C.crab = 0;
+    C.on = C.hide = C.river = C.latched = C.crab = C.run = C.own = 0;
     C.key = C.go = -1;
     C.pos = -1;
     C.alt = 0;
@@ -432,7 +525,7 @@ SMALL void chords_move(void)
 {
     const ChEv *e = EVN(C.n - 1);
     int shift, up, i;
-    if (C.key < 0 || !C.n)
+    if (C.key < 0 || !C.n || C.own)
         return;
     shift = 12 * (e->grp + st.octave) + opt[OPT_TRANS] - TRANS_MID;
     up = e->n[0] + shift > C.out[0];             /* (the highest first going up: none lands on one still held) */
@@ -450,20 +543,24 @@ static f32 note_at(const uint8_t *n, int v)      /* (one too high or too low for
 static f32 note_y(const ChEv *e, int v) { return note_at(e->n, v) - 7.0f * (f32)e->grp; }
 static f32 strand_y(const ChEv *e, int v, f32 age) { return lerpf(e->from[v], note_y(e, v), smooth01(age / 0.5f)); }
 
+static const char *order(void) { return C.k[2] >= SONGS ? PROGS[C.k[2]].order : set_of()->order; }
 static int order_n(const char *o) { int n = 0; while (o[n]) n++; return n; }
 
 /* what would follow: the next in the set's order, and what else goes well after the last */
 SMALL static void suggest(void)
 {
     const Set *s = set_of();
-    int n = order_n(s->order), i, j, k, deg = C.n ? EVN(C.n - 1)->deg : 0;
+    const char *o = order();
+    int n = order_n(o), i, j, k, deg = C.n ? EVN(C.n - 1)->deg : 0;
     Chord h;
     for (k = 0; k < 3; k++) {
         int b = FREE, fit = -1;
         if (k == 0 && n)
-            b = s->order[(C.pos + 1) % n] - '1';
+            b = o[(C.pos + 1) % n] - '1';
         else if (k == 0 && !C.n)
             b = 0;
+        else if (n && C.k[2])
+            ;                                    /* (what comes next is settled) */
         else if (s->at != FREE)
             for (i = 0; i < 7; i++) {
                 for (j = 0; j < k && C.next[j] != i; j++)
@@ -478,7 +575,7 @@ SMALL static void suggest(void)
             make(b, 0, &h);
             C.nn[k] = h.nm;
             if (k == 0 && C.n)
-                place(&h, C.to);
+                lay_out(&h, C.to);
         }
     }
 }
@@ -487,13 +584,13 @@ SMALL static void strike(int key, int deg, int grp, int vel, int mod)
 {
     ChEv *e = EVN(C.n), *was = C.n ? EVN(C.n - 1) : 0;
     Chord h;
-    int v, shift;
+    int v, shift, own = away(), band = own || st.inst == I_BAND;
     if (was && (C.key >= 0 || C.latched || now - was->off < 60u))
         was->off = now;                          /* (straight on: the strands run through) */
     let_go(0);
     C.latched = 0;
     make(deg, mod, &h);
-    place(&h, e->n);
+    lay_out(&h, e->n);
     e->kind = (uint8_t)h.kind;
     e->nm = h.nm;
     e->t = now;
@@ -504,8 +601,8 @@ SMALL static void strike(int key, int deg, int grp, int vel, int mod)
     e->vel = (uint8_t)vel;
     for (v = 0; v < NV; v++)
         e->from[v] = was && was->off == now ? strand_y(was, v, (f32)imin((int)(now - was->t), 1000) * 0.001f) : note_y(e, v);
-    shift = 12 * (grp + st.octave) + opt[OPT_TRANS] - TRANS_MID;
-    if (st.inst == I_BAND) {                     /* its drums and bass hear of it first: its lowest note, and the fifth and third over that */
+    shift = 12 * (grp + (own ? C.oct : st.octave)) + opt[OPT_TRANS] - TRANS_MID;
+    if (band) {                                  /* its drums and bass hear of it first: its lowest note, and the fifth and third over that */
         int fifth = 7, third = 0;
         for (v = 1; v < NV; v++) {
             int d = (h.iv[v] - h.iv[0]) % 12;
@@ -519,10 +616,14 @@ SMALL static void strike(int key, int deg, int grp, int vel, int mod)
     } else
         e->cue = 0;
     for (v = 0; v < NV; v++) {
-        int late = st.ip[st.inst].arp[0] ? 0 : v * C.k[2] * 80 / 100;        /* ms (the ARP does its own) */
+        int late = !own && st.ip[st.inst].arp[0] ? 0 : v * C.strum * 80 / 100;        /* ms (the ARP does its own) */
         C.out[v] = (uint8_t)iclamp(e->n[v] + shift, 0, 127);
-        eng_post_chord(C.out[v], vel, ahead + late, v > 0);
+        if (own)
+            eng_post_prog(C.out[v], vel, ahead + late);
+        else
+            eng_post_chord(C.out[v], vel, ahead + late, v > 0);
     }
+    C.own = (uint8_t)own;
     C.key = (int8_t)key;
     C.n++;
     suggest();
@@ -544,10 +645,15 @@ static void again(int key, int mod)              /* the chord held, there and th
 
 /* C# and D#: one back or on in the set's order. Without one, D# takes what follows best, C# the last but one. */
 static int stepping(int key) { return key == 8 || key == 20 ? -1 : key == 10 || key == 22 ? 1 : 0; }
-SMALL static void step_key(int key, int vel)
+static int white(int deg, int grp)               /* the key with that chord, in that octave (or in the middle one) */
 {
-    const char *o = set_of()->order;
-    int n = order_n(o), dir = stepping(key), deg = 0;
+    int w = 4 + deg + 7 * grp;
+    return WHITE[w >= 0 && w < 16 ? w : 4 + deg];
+}
+SMALL static void step_key(int key, int dir, int vel)
+{
+    const char *o = order();
+    int n = order_n(o), deg = 0;
     if (n) {
         C.pos = (int8_t)(C.pos < 0 ? 0 : (C.pos + dir + n) % n);
         deg = o[(int)C.pos] - '1';
@@ -555,7 +661,23 @@ SMALL static void step_key(int key, int vel)
         deg = C.next[0];
     else if (C.n > 1)
         deg = EVN(C.n - 2)->deg;
-    strike(C.key >= 0 && !stepping(C.key) ? C.key : key, deg, C.go_grp, vel, C.alt);       /* (a white key held keeps it) */
+    if (C.run)                                   /* (the lit key goes along) */
+        key = white(deg, C.go_grp);
+    else if (C.key >= 0 && !stepping(C.key))     /* (a white key held keeps it) */
+        key = C.key;
+    strike(key, deg, C.go_grp, vel, C.alt);
+}
+static SMALL void begin(int grp)                 /* a key struck with PROG on: it goes on by itself from here */
+{
+    C.beats = 0.0f;
+    C.beat_was = eng_beat();
+    C.go_grp = (int8_t)grp;
+    C.last = 0;
+    if (!C.k[2] || C.run)
+        return;
+    C.run = 1;
+    C.home = st.inst == I_BAND;
+    C.seen = 0;
 }
 
 SMALL void chords_key(int key, int down, int vel)
@@ -571,7 +693,7 @@ SMALL void chords_key(int key, int down, int vel)
     if (!down) {
         if (key == C.go)
             C.go = -1;
-        if (key != C.key)
+        if (key != C.key || C.run)
             return;
         if (C.go >= 0) {                         /* (C# or D# still down has it now) */
             C.key = C.go;
@@ -590,33 +712,40 @@ SMALL void chords_key(int key, int down, int vel)
     }
     if (stepping(key)) {
         C.go = (int8_t)key;
-        C.go_grp = (int8_t)(held && (C.latched || !stepping(C.key)) ? EVN(C.n - 1)->grp : key > 19);
-        C.beats = 0.0f;
-        C.beat_was = eng_beat();
-        step_key(key, vel);
+        begin(held && (C.latched || C.run || !stepping(C.key)) ? EVN(C.n - 1)->grp : key > 19);
+        step_key(key, stepping(key), vel);
         return;
     }
     for (w = 0; w < 16 && WHITE[w] != key; w++)
         ;
     if (w < 16) {
-        const char *o = set_of()->order;
-        int n = order_n(o), i, deg = (w + 3) % 7;
+        const char *o = order();
+        int n = order_n(o), i, deg = (w + 3) % 7, grp = w < 4 ? -1 : w < 11 ? 0 : 1;
         for (i = 1; i <= n; i++)                 /* played by hand, the order goes on from wherever that is in it */
             if (o[(C.pos + i) % n] - '1' == deg) {
                 C.pos = (int8_t)((C.pos + i) % n);
                 break;
             }
         C.go = -1;
-        strike(key, deg, w < 4 ? -1 : w < 11 ? 0 : 1, vel, C.alt);
+        begin(grp);
+        strike(key, deg, grp, vel, C.alt);
     }
 }
 
-/* C# or D# held: the next every bar, on the engine's own beat (so with the loop, and with CLOCK IN) */
+/* C# or D# held, or a progression: the next every bar, on the engine's own beat (so with the loop, and with CLOCK IN) */
 void chords_beat(f32 beat)            /* (the sequencer going, on its bar lines) */
 {
     f32 d = fractf(beat - C.beat_was + 1.0f), bar = (f32)seq_bar_ticks() * (1.0f / 96.0f), left, at, beats;
     C.beat_was = beat;
-    if (C.key < 0 || C.go < 0 || d > 0.5f)  /* (more than half: it was set back) */
+    if (C.run && C.home) {                       /* (whatever stopped its drums has stopped it: PLAY, a clock, a clear) */
+        if (band_running())
+            C.seen = 1;
+        else if (C.seen) {
+            chords_stop();
+            return;
+        }
+    }
+    if (C.key < 0 || (C.go < 0 && !C.run) || d > 0.5f)  /* (more than half: it was set back) */
         return;
     C.beats += d;
     left = bar - C.beats;
@@ -631,10 +760,61 @@ void chords_beat(f32 beat)            /* (the sequencer going, on its bar lines)
     if (left < 60.0f) {                          /* (a frame or two before: the engine strikes it on the beat) */
         C.beats = -beats;
         ahead = (int)maxf(left, 0.0f);
-        step_key(C.go, EVN(C.n - 1)->vel);
+        if (C.run && C.go < 0 && !away() && (C.last || eng_take_ends())) {      /* recorded: from here on the loop has it */
+            let_go(1);
+            C.run = 0;
+            ahead = 0;
+            if (hold_on())
+                eng_post(EV_UNLATCH, 0);
+            return;
+        }
+        step_key(C.go, C.go < 0 ? 1 : stepping(C.go), EVN(C.n - 1)->vel);
         ahead = 0;
     }
 }
+
+/* ARP held. BAND's keys are always chords: there it is the river, or the records again */
+SMALL int chords_hold(int home)
+{
+    if (st.inst == I_BAND) {
+        C.river = !(home && C.river);
+        return 0;
+    }
+    if (kit() || beat_live()) {
+        if (!C.on)
+            return 2;
+    } else if (away()) {                         /* (BAND has them: they are the hand's again, here) */
+        chords_stop();
+        C.on = 0;
+    }
+    chords_toggle();
+    return 1;
+}
+/* PLAY. A progression with nothing else going stops; with BAND in hand and nothing going it starts, at its first chord */
+SMALL int chords_play(int idle)
+{
+    if (C.run) {
+        if (C.home)
+            return 0;                            /* (its drums stop, and it with them) */
+        chords_stop();
+        return idle;
+    }
+    if (idle < 2 || st.inst != I_BAND || !C.k[2])
+        return 0;
+    C.pos = -1;
+    C.go = -1;
+    begin(0);
+    step_key(-1, 1, 100);
+    return 1;
+}
+SMALL void chords_taken(void)
+{
+    if (C.run && eng_take_late())
+        C.last = 1;                              /* (the loop has missed this bar's start: what sounds rings it out) */
+    else if (C.run)
+        chords_stop();
+}
+SMALL uint8_t *chords_strum(void) { return chords_live() && !st.ip[st.inst].arp[0] && !page_own ? &C.strum : 0; }
 
 SMALL int chords_toggle(void)
 {
@@ -650,29 +830,30 @@ SMALL int chords_toggle(void)
 SMALL void chords_loaded(void)
 {
     let_go(1);
+    C.run = 0;
     unpack();
     C.pos = -1;
     suggest();
 }
 SMALL void chords_reset(void)
 {
-    st.ip[0].mix[1] = st.ip[0].mix[2] = st.ip[1].mix[1] = 0;
+    st.ip[0].mix[1] = st.ip[0].mix[2] = st.ip[1].mix[1] = st.ip[1].mix[2] = 0;
     unpack();
     C.pos = -1;
     suggest();
 }
 
-static const uint8_t KMAX[4] = {NCOLOR - 1, NSPREAD - 1, 100, NSET - 1};
+static const uint8_t KMAX[4] = {NCOLOR - 1, NSPREAD - 1, NPROG - 1, NSET - 1};
 SMALL const char *chords_knob(int i, int *v, int *max, const char **text)
 {
-    static const char *const N[4] = {"COLOR", "SPREAD", "STRUM", "SET"}, *const SP[NSPREAD] = {"CLOSE", "1ST INV", "2ND INV", "DROP 2",
+    static const char *const N[4] = {"COLOR", "SPREAD", "PROG", "SET"}, *const SP[NSPREAD] = {"CLOSE", "1ST INV", "2ND INV", "DROP 2",
                              "DROP 3", "OPEN", "WIDE", "LOW ROOT"};
     static const char *const Z[NCOLOR] = {"POWER", "TRIADS", "SUS 2", "SUS 4", "ADD 9", "SIXTHS", "SEVENTHS", "SHELLS", "NINTHS",
                                           "ELEVENTHS", "FOURTHS", "FIFTHS", "SLASH"};
     i &= 3;
     *v = C.k[i];
     *max = KMAX[i];
-    *text = i == 0 ? Z[C.k[0]] : i == 3 ? set_of()->name : i == 1 ? SP[C.k[1]] : 0;
+    *text = i == 0 ? Z[C.k[0]] : i == 3 ? set_of()->name : i == 1 ? SP[C.k[1]] : PROGS[C.k[2]].name;
     return N[i];
 }
 SMALL void chords_turn(int i, int v)
@@ -683,7 +864,9 @@ SMALL void chords_turn(int i, int v)
         return;
     C.k[i] = (uint8_t)v;
     chords_pack();
-    if (i == 3)
+    if (i == 2 && !v && C.run)
+        chords_stop();                           /* FREE: the hand's again */
+    if (i == 2 || (i == 3 && (!C.run || C.k[2] == OWN)))
         C.pos = -1;                              /* (the chord held goes on; the next is the new set's) */
     if (i < 2 && C.key >= 0)
         again(C.key, EVN(C.n - 1)->mod);                /* the chord in hand takes its new colour or shape there and then */
@@ -783,6 +966,37 @@ static SMALL void name(const Name *nm, f32 x, f32 y, f32 size, f32 w, f32 a, int
     }
     if (a > 0.01f)
         name_run(nm, align == 1 ? x - l * 0.5f : align == 2 ? x - l : x, y, size, w, a, 1);
+}
+
+static int rowed(void) { return C.k[2] && *order(); }
+/* PROG: its chords along the bottom, four bars of them, the one that sounds in a box. 0: there is no order to show */
+SMALL int chords_row(void)
+{
+    const char *o = order();
+    int n = order_n(o), at = C.pos < 0 ? 0 : C.pos, i = at & ~3, end = imin(i + 4, n), k = C.k[0];
+    f32 x = 39.0f;
+    if (!rowed())
+        return 0;
+    if (ui_told())                               /* (a word is up there for a moment) */
+        return 1;
+    C.k[0] = TRIAD;                              /* (their names at their shortest) */
+    for (; i < end; i++, x += 54.0f) {
+        int on = C.run && i == C.pos && C.n && EVN(C.n - 1)->deg == o[i] - '1';
+        f32 l, z = 14.0f;
+        Chord h;
+        make(o[i] - '1', 0, &h);
+        l = name_run(&h.nm, 0.0f, 0.0f, z, 1.9f, 1.0f, 0);
+        if (l > 44.0f)
+            z *= 44.0f / l;
+        if (on) {
+            g_rect(x - 24.0f, 219.0f, 48.0f, 21.0f, 1.0f);
+            g_mode(G_PAINT);
+        }
+        name(&h.nm, x, 229.5f - 0.5f * z, z, 1.9f, on ? 0.011f : C.run && i < at ? 0.4f : 0.85f, 1);
+        g_mode(G_MAX);
+    }
+    C.k[0] = (uint8_t)k;
+    return 1;
 }
 
 /* the chord a cue was made of, as it was named if it is one of the last played; else its triad (a loop from a slot) */
@@ -1005,7 +1219,7 @@ static SMALL void crab(f32 dt)                         /* as big as the sandpipe
 
 static SMALL void bird(f32 dt)                         /* after the water as it draws back, off when the crab is out */
 {
-    f32 by = 222.0f + 5.0f * sin_turns(T * 0.06f), to = 99.0f, d, face, peck, s1, hx, hy, bx;
+    f32 by = (rowed() ? 200.0f : 222.0f) + 5.0f * sin_turns(T * 0.06f), to = 99.0f, d, face, peck, s1, hx, hy, bx;
     int y, away = C.crab == 2 && secs(C.crab_t) > 0.7f;
     C.bird_air = sat(C.bird_air + (away ? dt : -dt) * (1.0f / 1.7f));
     if (C.bird_air >= 1.0f)
@@ -1154,7 +1368,7 @@ static SMALL void swells(void)                         /* each change going by: 
             span(j, x, x + 1.0f + 1.2f * u * big, 0.75f * u * big);
         }
         /* its name under it, while there is room before the next */
-        if (i == (int)C.n - 1 || NOWX - secs(EVN(i + 1)->t) * SPEED - cx > 40.0f)
+        if (!rowed() && (i == (int)C.n - 1 || NOWX - secs(EVN(i + 1)->t) * SPEED - cx > 40.0f))
             name(&e->nm, cx - 2.0f, 219.0f, 11.0f, 1.3f, sat((cx - SHORE - 8.0f) / 22.0f) * (i == (int)C.n - 1 ? 0.95f : 0.55f), 0);
         G_POLL();
     }
@@ -1167,6 +1381,7 @@ SMALL void chords_draw(f32 dt, f32 dim, int still)
     veil = dim;
     if (still) {
         words(1);
+        chords_row();
         return;
     }
     shore();
@@ -1181,6 +1396,12 @@ SMALL void chords_draw(f32 dt, f32 dim, int still)
     crab(dt);
     bird(dt);
     words(0);
+    if (rowed()) {
+        g_mode(G_PAINT);
+        g_rect(0.0f, 217.0f, 240.0f, 23.0f, 0.0f);
+        g_mode(G_MAX);
+        chords_row();
+    }
 }
 
 /* every frame, shown or not: HOLD switched off lets go; what came long ago stays ten minutes old, so the clock can go round */

@@ -142,10 +142,10 @@ static SMALL void tube(f32 r0, f32 r1, f32 out)
 /* The keyboard, a little different for each algorithm: how steep it leans, how far its ends hang (or, under 0, its middle),
  * a white key's length, a black one's and its width, the case behind them, and how round the keys' ends are (1: square). */
 enum { SLOPE, BOW, WHITE, BLACK, WIDE, CASE, ROUND };
-static const int8_t SHAPE[NALGO][7] = {
+static const int8_t SHAPE[8][7] = {
     {75, 0, 36, 21, 12, 9, 1},   {42, 0, 34, 20, 12, 16, 1},  {110, 0, 37, 24, 9, 7, 1},      /* STAGE, SUITCASE, DYNO */
     {75, 9, 36, 21, 12, 9, 3},   {30, -8, 32, 18, 11, 12, 4}, {58, 6, 38, 20, 14, 8, 5},      /* PHASE, WURLY, VELVET */
-    {115, 0, 29, 16, 14, 13, 1}, {50, -13, 36, 20, 12, 9, 3}, {18, 0, 41, 27, 9, 6, 1},       /* GRIT, WAH, GRAND */
+    {115, 0, 29, 16, 14, 13, 1}, {50, -13, 36, 20, 12, 9, 3},                              /* GRIT, WAH */
 };
 SMALL static f32 edge(f32 x)                     /* where the keys begin */
 {
@@ -378,7 +378,7 @@ SMALL void cat_draw(const Vis *vis)
     Put p;
     w = C.up ? 1.0f - exp2fx(-9.0f * dt) : 1.0f;
     for (i = 0; i < 7; i++)
-        C.kb[i] += ((f32)SHAPE[(uint32_t)vis->algo % NALGO][i] - C.kb[i]) * w;
+        C.kb[i] += ((f32)SHAPE[vis->algo & 7][i] - C.kb[i]) * w;
     if (!C.up) {
         C.up = 1;
         C.mid = 60;

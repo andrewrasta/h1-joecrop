@@ -172,7 +172,7 @@ SMALL static void song_tidy(void)
             if (st.steps[i][j] > 128) st.steps[i][j] = 0;
             if (st.step_vel[i][j] > 127) st.step_vel[i][j] = 127;
             if (st.step_lay[i][j] > NLAYER) st.step_lay[i][j] = 0;
-            if (!part_ok(st.step_part[i][j])) st.step_part[i][j] = 0;
+            st.step_part[i][j] = part_as(st.step_part[i][j]);
         }
     for (i = 0; i < NLAYER; i++) {
         Layer *l = &st.layer[i];
@@ -180,7 +180,8 @@ SMALL static void song_tidy(void)
         if (lay_send[i][1] > 101) lay_send[i][1] = 0;
         lay_place.l[i].at &= 127u;
         lay_place.l[i].nudge = (int8_t)iclamp(lay_place.l[i].nudge, -NUDGE_MAX, NUDGE_MAX);
-        if (!part_ok(l->part)) {
+        l->part = part_as(l->part);
+        if (!l->part) {
             uint8_t *p = (uint8_t *)l;
             for (n = 0; n < sizeof *l; n++)
                 p[n] = 0;

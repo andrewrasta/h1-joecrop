@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.9.0
+
+Identity `FM-1_483000900`. It installs over 0.8.0.
+
+**Progressions that play themselves.** On the chords' screen KNOB 3 is now PROG, and KNOB 4, SET, only says which seven chords.
+- Off FREE, one tap of a white key starts it, and it goes on by a chord a bar: OWN (the set's own order), or one of seventeen,
+  from I-V-VI-IV and II-V-I to CANON, 12 BAR and AUTUMN, with any of the twenty sets. A row at the bottom shows where it is. PLAY stops it.
+- Its chords are led as a hand would play them: shared notes stay, the others move a step or two.
+- On B-SIDE the band and the chords go on when you turn to another instrument to solo.
+- The six songs that were sets are PROGs now. A slot that was on one opens on it.
+
+**Playing over B-SIDE**: two or three notes at once now sound together. The voices are shared out between your playing, the chord
+and the band, instead of a new note cutting your last one.
+
+**Hold ARP** opens the chords' screen on every instrument, B-SIDE too, and closes it again.
+
+**STRUM is on the ARP page**, KNOB 4, while CHORDS is on and MODE is OFF. GATE is there as before with the arpeggiator on.
+
+**MOCHI's GRAND is gone**, to make room. What was recorded with it plays on STAGE.
+
+**Fixed**: in a take, a strummed chord could lose a note that the chord before it had too.
+
 ## 0.8.0
 
 Identity `FM-1_483000800`. It installs over 0.7.1.

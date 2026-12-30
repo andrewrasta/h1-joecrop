@@ -1,4 +1,4 @@
-/* h1 - MOCHI: the two electric pianos, as machines and not as recordings, and a grand.
+/* h1 - MOCHI: the two electric pianos, as machines and not as recordings.
  *
  * A Rhodes is a steel tine swinging in front of a magnet, a Wurlitzer a steel reed swinging through a charged plate.
  * What either does is nearly a plain sine; the sound is made where it is picked up, because the pickup hears the
@@ -23,7 +23,6 @@
 #include "internal.h"
 #include "dsp.h"
 #include "str.h"
-#include "mochi_data.h"
 
 #ifdef H1_HAMSTER
 void hamster_draw(const Vis *vis);               /* hamster.c */
@@ -43,7 +42,7 @@ typedef struct Kind {
     f32 lo, hi;                  /* the band the speaker has, Hz */
     f32 air;                     /* the top lifted (+) or not, from 1.8 kHz */
 } Kind;
-static const Kind KIND[NALGO] = {
+static const Kind KIND[8] = {
     /*  reed move       off    swing  bell  rate   depth  drive  lo      hi        air */
     {0, MV_TREM,   0.95f, 1.00f, 1.0f, 4.60f, 0.00f, 0.30f,  35.0f, 11000.0f, 0.3f},      /* STAGE: straight out of the harp */
     {0, MV_PAN,    0.90f, 0.85f, 0.8f, 5.20f, 0.60f, 0.55f,  45.0f,  5500.0f, 0.1f},      /* SUITCASE: across its two speakers */
@@ -53,7 +52,6 @@ static const Kind KIND[NALGO] = {
     {1, MV_CHORUS, 0.70f, 0.65f, 0.8f, 0.85f, 0.70f, 0.50f, 100.0f,  4200.0f, 0.0f},      /* VELVET: soft reeds, wide */
     {1, MV_TREM,   1.05f, 1.35f, 1.0f, 6.40f, 0.20f, 3.60f, 140.0f,  4800.0f, 0.8f},      /* GRIT: into a small amp, too loud */
     {0, MV_WAH,    0.95f, 1.25f, 1.0f, 0.00f, 0.80f, 1.10f,  60.0f,  9000.0f, 0.3f},      /* WAH: the touch opens it */
-    {0, MV_CHORUS, 0.00f, 0.00f, 0.0f, 0.31f, 0.25f, 0.10f,  25.0f, 16000.0f, 0.2f},      /* GRAND: a real one (grand_note) */
 };
 
 /* where the tines and the reeds hang, over their mean: as measured, every five keys from B1 (a technician sets each
@@ -87,149 +85,7 @@ static inline f32 damper(const Voice *v, const Blk *b, int n)
     return clampf((1.0f - v->env / v->env_prev) * 8.686f * b->sr / (f32)n, 0.0f, 90.0f);
 }
 
-/* ---- GRAND ----------------------------------------------------------------------------
- * The ninth: a real piano, to have one by. A string's overtones are not quite in tune and each dies at its own speed,
- * so each is a sine that dies, measured every four semitones from a Steinway B (VCSL, CC0), struck softly and hard;
- * over them the first 60 ms of the hammer and the case, as recorded, one for three notes. 5 KB. It is made at half
- * the rate. BARK is how hard the felt is, BELL the hammer; MOTION and DRIVE are the box's, as for the others. */
-#define PM 44                    /* the most overtones a note has */
-typedef struct PV {
-    struct { f32 y1, y2, a, b; } m[PM];          /* y = a y1 - b y2 */
-    f32 up[16];                  /* the last sixteen at half the rate, for the way up to the full one */
-    f32 w[4], fr, pitch, lp, kl;
-    int n, zone, kz, pos, pred, step;            /* pos, pred, step: the knock's decoder */
-    uint32_t t;                  /* samples at half the rate since it was struck */
-} PV;
-/* a voice keeps them in its own string lines, which no other instrument touches while the voice is this one's */
-typedef char pv_fits[sizeof(PV) <= sizeof ks_line[0] ? 1 : -1];
-#define PV_OF(v) ((PV *)(void *)ks_line[(v)->idx])
-
-static const uint16_t STEP[89] = {
-    7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143,
-    157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552,
-    1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487,
-    12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767};
-static const int8_t INDEX[8] = {-1, -1, -1, -1, 2, 4, 6, 8};
-
-static f32 mode_w(const PV *p, int i, f32 pitch) /* an overtone's frequency, in turns a sample at half the rate */
-{
-    const PZone *z = &p_zones[p->zone];
-    return exp2fx((f32)p_modes[z->mode + i].f * (1.0f / 6553.6f) + (pitch - (f32)z->key) * (1.0f / 12.0f)) * (20.0f / 22050.0f);
-}
-
-static inline __attribute__((always_inline)) void grand_tune(PV *p, f32 pitch)   /* (in the render, which runs from RAM) */
-{
-    const PMode *m = &p_modes[p_zones[p->zone].mode];
-    int i;
-    for (i = 0; i < p->n; i++) {
-        f32 w = mode_w(p, i, pitch), q = exp2fx(-0.05f * exp2fx((f32)m[i].d * 0.05f - 0.4f) * (1.442695f / 22050.0f));
-        if (w > 0.45f)
-            q = 0.0f, w = 0.25f;
-        p->m[i].a = 2.0f * q * cos_turns(w);
-        p->m[i].b = q * q;
-    }
-    p->pitch = pitch;
-}
-
-static void grand_note(Voice *v, const Blk *b)
-{
-    PV *p = PV_OF(v);
-    const PMode *m;
-    f32 pitch = v->target + b->bend, u = clampf(((f32)v->vel - 30.0f) * (1.0f / 85.0f), -0.35f, 1.15f), hard, dark;
-    int i;
-    hard = clampf(u + (b->k[0] - 0.5f) * 0.8f, 0.0f, 1.0f);
-    dark = minf(u, 0.0f) * 2.2f + (b->k[0] - 0.5f) * 1.6f + 0.1f;
-    p->zone = iclamp((int)((v->target - (f32)p_zones[0].key) * 0.25f + 0.5f), 0, PZONES - 1);
-    p->kz = p->zone / 3;
-    p->n = imin(p_zones[p->zone].n, PM);
-    m = &p_modes[p_zones[p->zone].mode];
-    grand_tune(p, pitch);
-    for (i = 0; i < p->n; i++) {
-        f32 oct = (f32)m[i].f * (1.0f / 6553.6f) - 4.6f, ph = (f32)m[i].ph * (1.0f / 256.0f), w = mode_w(p, i, pitch), q = sqrtfx(p->m[i].b);
-        f32 amp = exp2fx(-lerpf((f32)m[i].as, (f32)m[i].ah, hard) * (1.0f / 12.0f) + maxf(oct, 0.0f) * dark);
-        if (q < 0.01f)
-            amp = 0.0f, q = 1.0f;
-        w = minf(w, 0.45f);
-        p->m[i].y1 = amp * cos_turns(fractf(ph - w + 1.0f)) / q;       /* where it was a sample ago, and two */
-        p->m[i].y2 = amp * cos_turns(fractf(ph - 2.0f * w + 2.0f)) / (q * q);
-    }
-    p->t = 0;
-    p->pos = p->pred = 0;
-    p->step = p_knocks[p->kz].step;
-    p->fr = 3.0f;                                /* (three taken up at once: the first is in the middle) */
-    p->w[0] = p->w[1] = p->w[2] = p->w[3] = p->lp = 0.0f;
-    p->kl = clampf(exp2fx(dark * 1.8f + (hard - 1.0f) * 2.2f), 0.08f, 1.0f);
-    for (i = 0; i < 16; i++)
-        p->up[i] = 0.0f;
-}
-
-static f32 knock(PV *p)                          /* the next sample stored */
-{
-    int c, sz, e;
-    if (p->pos >= PA_N)
-        return 0.0f;
-    c = p_a[p->kz][p->pos >> 1] >> (p->pos & 1 ? 4 : 0) & 15;
-    p->pos++;
-    sz = STEP[p->step];
-    e = (sz >> 3) + (c & 4 ? sz : 0) + (c & 2 ? sz >> 1 : 0) + (c & 1 ? sz >> 2 : 0);
-    p->pred = iclamp(c & 8 ? p->pred - e : p->pred + e, -32768, 32767);
-    p->step = iclamp(p->step + INDEX[c & 7], 0, 88);
-    return (f32)p->pred;
-}
-
-static void grand_render(Voice *v, const Blk *b, f32 *out, int n)
-{
-    static const f32 H[8] = {0.63009f, -0.19266f, 0.09690f, -0.05256f, 0.02768f, -0.01328f, 0.00537f, -0.00153f};
-    PV *p = PV_OF(v);
-    f32 pitch = v->pitch + b->bend, half[CTRL / 2], top = 0.0f;
-    int i, j, h = n / 2;
-    if (absf(pitch - p->pitch) > 0.002f)
-        grand_tune(p, pitch);
-    for (j = 0; j < h; j++)
-        half[j] = 0.0f;
-    for (i = 0; i < p->n; i++) {
-        f32 y1 = p->m[i].y1, y2 = p->m[i].y2, a = p->m[i].a, c = p->m[i].b;
-        for (j = 0; j < h; j++) {
-            f32 y = a * y1 - c * y2;
-            y2 = y1;
-            y1 = y;
-            half[j] += y;
-        }
-        p->m[i].y1 = absf(y1) < 1.0e-9f ? 0.0f : y1;
-        p->m[i].y2 = absf(y2) < 1.0e-9f ? 0.0f : y2;
-        top = maxf(top, maxf(absf(y1), absf(y2)));
-    }
-    for (j = 0; j < h && p->t + (uint32_t)j < 44u; j++)                /* 2 ms from nothing, as they were measured */
-        half[j] *= 0.5f - 0.5f * cos_turns((f32)(p->t + (uint32_t)j) * (0.5f / 44.0f));
-    p->t += (uint32_t)h;
-    if (v->stage == 4 && top * v->env < 0.0001f)
-        v->env = 0.0f;                           /* (rung out: the voice is free) */
-    if (p->pos < PA_N) {
-        f32 rate = exp2fx((pitch - (f32)p_knocks[p->kz].key) * (1.0f / 12.0f)) * 0.5f, g = p_knocks[p->kz].g * (1.0f / 32768.0f) * b->k[1] * 2.2f;
-        for (j = 0; j < h; j++) {
-            while (p->fr >= 1.0f) {
-                p->fr -= 1.0f;
-                p->w[0] = p->w[1]; p->w[1] = p->w[2]; p->w[2] = p->w[3];
-                p->w[3] = knock(p);
-            }
-            p->lp += p->kl * (lerpf(p->w[1], p->w[2], p->fr) - p->lp);
-            half[j] += p->lp * g;
-            p->fr += rate;
-        }
-    }
-    for (j = 0; j < h; j++) {                    /* up to the full rate: each one, and halfway to the next */
-        f32 y = 0.0f;
-        for (i = 15; i > 0; i--)
-            p->up[i] = p->up[i - 1];
-        p->up[0] = half[j] * 2.2f;
-        for (i = 0; i < 8; i++)
-            y += H[i] * (p->up[7 - i] + p->up[8 + i]);
-        out[2 * j] = p->up[8];
-        out[2 * j + 1] = y;
-    }
-}
-
-static inline const Kind *kind_of(const Blk *b) { return &KIND[(uint32_t)b->algo < NALGO ? b->algo : 0]; }
+static inline const Kind *kind_of(const Blk *b) { return &KIND[(uint32_t)b->algo < 8u ? b->algo : 0]; }
 
 void mochi_note(Voice *v, const Blk *b)
 {
@@ -238,11 +94,6 @@ void mochi_note(Voice *v, const Blk *b)
     uint32_t h = (uint32_t)(v->note * 2654435761u) >> 8;
     f32 odd = (f32)(h & 0xFFFFu) * (1.0f / 65535.0f) - 0.5f;             /* no two tines hang quite alike: this key's own */
     int hi = iclamp((v->note - 33) / 5, 0, 9);
-    if (b->algo == 8) {
-        v->u[2] = 1;                             /* (the note says which it is: the knob may be turned under it) */
-        grand_note(v, b);
-        return;
-    }
     hang = (f32)HANG[K->reed][hi] * 0.01f;
     if (K->reed)
         a = 7.0f * exp2fx(-maxf(key - 36.0f, 0.0f) * (1.0f / 19.0f) - maxf(key - 73.0f, 0.0f) * 0.07f);
@@ -250,7 +101,6 @@ void mochi_note(Voice *v, const Blk *b)
         a = 5.8f * exp2fx(-maxf(key - 40.0f, 0.0f) * (1.0f / 11.0f) + maxf(key - 76.0f, 0.0f) * 0.045f);
     v->s[11] = K->reed ? 1.0f / (0.55f + minf(a, 3.2f) * 0.42f) : 1.0f / (0.22f + a * 0.48f);       /* (the high tines hardly swing: brought up level, as the pickups are set to) */
     a *= K->swing * E.bark * x * sqrtfx(x);
-    v->u[2] = 0;
     v->s[0] = 0.0f; v->s[1] = 1.0f;
     v->s[2] = 0.0f; v->s[3] = 1.0f;
     v->s[4] = 0.0f; v->s[5] = 1.0f;
@@ -279,10 +129,6 @@ H1_RAM void mochi_render(Voice *v, const Blk *b, f32 *out, int n)
     f32 c0 = cos_turns(w), s0 = tsin(w), c2 = cos_turns(wt), s2 = tsin(wt), c1, s1, iw, ib, dbs, kd, kb, off = v->s[10], lev, kt, tk, bell = E.bell;
     int i;
     v->vk = 1.0f;                                /* (the touch is in the swing: neither the core's low-pass nor its gain) */
-    if (v->u[2]) {
-        grand_render(v, b, out, n);
-        return;
-    }
     v->vamp = 1.0f;
     if (wb > 0.45f) wb = 0.45f, v->s[7] = 0.0f;
     c1 = cos_turns(wb); s1 = tsin(wb);
@@ -409,7 +255,7 @@ static void halo(const Blk *b, f32 *l, f32 *r, int n)
 
 static void mochi_post(const Blk *b, f32 *l, f32 *r, int n)
 {
-    const Kind *K = &KIND[(uint32_t)b->algo < NALGO ? b->algo : 0];
+    const Kind *K = &KIND[(uint32_t)b->algo < 8u ? b->algo : 0];
     f32 khp = onepole_k(1.0f / (H1_TAU * K->lo), b->sr), klp = onepole_k(1.0f / (H1_TAU * K->hi), b->sr);
     f32 ksh = onepole_k(1.0f / (H1_TAU * 1800.0f), b->sr), dr, mk, bias, m, lfo, lf2, d[2], a[2], e = 0.0f;
     Svf wf;
@@ -508,7 +354,7 @@ const InstDef inst_mochi = {
     "MOCHI",
     {255, 104, 160},
     {"BARK", "BELL", "MOTION", "DRIVE"},
-    {"STAGE", "SUITCASE", "DYNO", "PHASE", "WURLY", "VELVET", "GRIT", "WAH", "GRAND"},
+    {"STAGE", "SUITCASE", "DYNO", "PHASE", "WURLY", "VELVET", "GRIT", "WAH"},
     {{50, 50, 50, 15}, 0, {0, 50, 30, 32}, {0, 55, 0, 0}, {0, 3, 14, 50}, {0, 3, 1, 60}, {0, 0, 0}},
     0.27f,
     mochi_block, mochi_note, mochi_render, mochi_post, PICTURE,

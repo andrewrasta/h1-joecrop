@@ -19,7 +19,7 @@
 #define I_BAND 15
 #endif
 #define PIANO(i) ((i) == 14)         /* MOCHI: its SUSTAIN is a pedal (piano_env) */
-#define NALGO 9                  /* algorithms an instrument may have: eight each, and LAVA (HOOVER) and MOCHI (GRAND) a ninth */
+#define NALGO 9                  /* algorithms an instrument may have: eight each, and LAVA (HOOVER) a ninth */
 #define NLAYER 16                /* recorded layers, each with its own settings */
 #define NLEV 2048                /* the loop's events, a note-on and a note-off a note, across every layer */
 #define CTRL 32                  /* frames per control block: envelopes, LFO, coefficients */
@@ -291,6 +291,7 @@ extern const InstDef *const insts[NINST];
 const char *algo_name(int inst, int a);          /* (band.c: BAND's do not fit in its InstDef) */
 /* a part that names an instrument and one of the algorithms it has */
 int part_ok(uint32_t p);
+uint8_t part_as(uint32_t p);
 
 /* ---- settings pages ------------------------------------------------------------------- */
 enum { PG_HOME, PG_FX, PG_KEYS, PG_ENV, PG_LFO, PG_GLO, PG_ARP, PG_SEQ, PG_MIDI, PG_SETUP, PG_PLAY, PG_MASTER, NPAGE };
@@ -353,6 +354,7 @@ enum { EV_NOTE_ON = 1, EV_NOTE_OFF, EV_PANIC, EV_INST, EV_UNLATCH, EV_REC, EV_PL
        EV_MOVES,                 /* a layer's MOVES switched: what its movements stand at, again; with a = the layer,
                                   * bits 16..20: these lanes' movement cleared */
        EV_BAND,                  /* a chord on BAND: a its cue, bits 24..31 when, in 2 ms */
+       EV_PROG,                  /* a note of a progression BAND goes on with under another instrument: as EV_CHORD, velocity 0 its end */
        EV_TAP };                 /* a tap of tap tempo (EDIT held, the first key) */
 extern const void *volatile eng_load_p;
 extern volatile uint32_t eng_load_n;
@@ -404,6 +406,7 @@ void eng_init(uint32_t sample_rate);
 void eng_post(int type, int a);                  /* main loop -> audio, lock-free */
 void eng_post_note(int on, int note, int vel, int from_midi);   /* a note, with its velocity (1..127) and whether it
                                                   * came in over MIDI (then it is not sent out again) */
+void eng_post_prog(int note, int vel, int ms);   /* the same for EV_PROG */
 void eng_post_chord(int note, int vel, int ms, int after);   /* a chord's note, so many ms from now (0..510), `after` its first:
                                                   * recorded where the first snaps to, as far after it. Let go of before, never */
 void eng_post_off(int note, int ms);
@@ -431,6 +434,8 @@ uint32_t eng_voices(void);
 void eng_mout3(uint8_t status, uint8_t d1, uint8_t d2);   /* MIDI out, on MIDI's CHAN */
 int eng_silent(void);
 f32 eng_beat(void);                              /* main loop: where in the beat the sound is, 0..1 */
+int eng_take_late(void);                         /* once: it closed after the line, and left out the chord just struck */
+int eng_take_ends(void);                         /* main loop: the take closes at the next bar line */
 f32 eng_bar(void);                               /* main loop: beats into the sequencer's bar, -1 while it is stopped */
 void eng_load(int pct);
 int eng_vcap(void);
@@ -449,6 +454,14 @@ extern uint32_t eng_rng;
 
 /* chords.c: CHORDS (hold ARP), main loop */
 void chords_init(void);
+int chords_kept(void);                           /* another instrument is about to be in hand: 1, BAND's progression goes on */
+int chords_running(void);                        /* a progression plays by itself */
+int chords_hold(int home);                       /* ARP held: CHORDS on or off, or BAND's river; 0 BAND, 1 done, 2 a kit has none */
+int chords_play(int idle);                       /* PLAY: 1, that was all it had to do (idle: 1 nothing else goes, 2 nor is anything there to play) */
+void chords_taken(void);                         /* the loop has just closed on what it plays */
+uint8_t *chords_strum(void);                     /* STRUM, where the ARP page has it in GATE's place; else 0 */
+int ui_told(void);                               /* a word is up at the bottom of the screen */
+int chords_row(void);                            /* a progression's chords along the bottom, four bars of it; 0: there is none */
 int chords_toggle(void);
 int chords_on(void);
 int chords_live(void);                           /* on, and the instrument in hand is not a drum kit */
@@ -457,7 +470,7 @@ void chords_flip(void);                          /* the river, or the instrument
 void chords_key(int key, int down, int vel);
 void chords_move(void);                          /* the octave changed: the chord held goes with it */
 void chords_stop(void);
-void chords_pack(void);                          /* COLOR, SPREAD, STRUM and SET into the state */
+void chords_pack(void);                          /* COLOR, SPREAD, PROG and SET, and STRUM, into the state */
 void chords_reset(void);                         /* and back to how they came */
 void chords_loaded(void);                        /* another state is in place of the last */
 const char *chords_knob(int i, int *v, int *max, const char **text);   /* text: 0, the number says it */
@@ -478,6 +491,7 @@ void chords_name(int cue, f32 x, f32 y, f32 size, f32 w);         /* a chord's n
 int band_playing(int deck);                      /* 0 the drums' record, 1 the bass's: it is turning (at 0 it is off) */
 f32 band_trim(int inst);
 int band_fresh(void);                            /* it has only just started, on no bar yet */
+int band_root(void);                             /* the pitch class its bass takes for the root, or -1 */
 int band_keys(int lay);                          /* the instrument its chords are played on: KEYS, or its layer's */
 int sound_inst(void);                            /* whose ENV, LFO and FX the pages turn: the instrument in hand, or BAND's KEYS */
 extern int page_own;                             /* (but BAND's own, while a state is read) */
@@ -490,6 +504,7 @@ void band_stop(void);
 #define CUE(pc, fifth, third) (1u + (uint32_t)(pc) % 12u + 12u * ((fifth) == 6 ? 0u : (fifth) == 8 ? 1u : (third) ? (uint32_t)(third) - 1u : 4u))   /* 1..60. third: 3, 4, or 0 for none */
 void band_chord(int cue, int lay, f32 ticks);    /* cue 0: whatever is heard on it by then */
 void band_tick(f32 dticks, f32 where);
+#define SEQ_PROG 5                               /* and of a chord it plays by itself, another instrument in hand */
 #define SEQ_BAND 4                               /* Voice.seq of what it plays (1 the loop's, 2 the 808's, 3 a pattern's) */
 void eng_band_on(int part, int note, int vel, f32 gain);
 void eng_band_off(int part, int note);
