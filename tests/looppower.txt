@@ -60,8 +60,9 @@ strum 0 15 30
 strum 0 15 30
 wait 300
 tap REC
-# (a save begins a third of a second after the take closes; this one is part-way: its pages begun, no header)
-wait 350
+# (its notes go over a bar line, so the take records on to the end of that bar; a save begins a third of a second
+# after it closes; this one is part-way: its pages begun, no header)
+wait 1700
 expect data.0xC9700 <255
 expect data.0xC9600 255
 power

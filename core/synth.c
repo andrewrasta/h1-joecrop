@@ -90,7 +90,7 @@ typedef struct IRun {
 #define LINGER 400                               /* 0.3 s */
 static IRun ir[NINST];
 /* a closed layer's numbers: its own LFO, envelope and knobs, as they were left (lay_set) */
-typedef struct LRun { Blk b; Mod m; Lfo lf; uint32_t at; f32 g, pan, es, ss; uint16_t fx_hold; } LRun;
+typedef struct LRun { Blk b; Mod m; Lfo lf; uint32_t at; f32 g, pan, es, ss, kn[4]; uint16_t fx_hold; } LRun;
 static LRun lrun[NLAYER];
 static uint32_t blkno = 16;
 static Lfo lfo_live;                             /* the LFO of the instrument in hand: one clock across instruments */
@@ -638,7 +638,7 @@ static int step_per_bar(void) { return seq_bar_ticks() / seq_grid_ticks(); }
 static int loop_bars(void) { return 1 << imin(st.seq[1], 7); }   /* 1, 2, 4 ... 128; FREE: steps, as many as fit */
 static int step_bars(void)
 {
-    int bars = loop_bars(), pb = step_per_bar();
+    int bars = 1 << imin(st.seq[0] == SEQ_STEP || !lay_place.bars ? st.seq[1] : lay_place.bars - 1, 7), pb = step_per_bar();
     while (bars > 1 && bars * pb > NSTEP)
         bars >>= 1;
     return bars;
@@ -671,8 +671,34 @@ static int free_take;                            /* a FREE first take whose leng
 static int free_dub;                             /* a FREE take over a loop: the loop repeated out as it passes the end */
 static f32 free_base;                            /* that loop's length before it */
 static f32 free_first, free_stop;                /* where its first note went (-1: none yet); where REC ends it (0: not yet) */
-#define TAKE_TAG 1u                              /* LEv.rsv of a short take's notes, until it is repeated out */
+static uint32_t take_gen;                        /* loop_gen and the events as a take over the loop began: nothing played, */
+static int take_nlev = -1;                       /* it is as it was, and there is nothing to save (-1: no such take) */
+static f32 take_l0;
+static f32 take_at;                              /* the bar line a take over the loop counts from */
+static int take_n, take_n_at, take_n_len;        /* takes ended over a loop, and where the last went, in bars (the screen says) */
+#define TAKE_TAG 1u                              /* LEv.rsv: a note of the take being made over the loop */
+#define COPY_TAG 2u                              /* one of a layer's repeats, not as it was played (saved) */
+#define KEEP_TAG 4u
+#define MOVE_TAG 8u                              /* a movement made in this take (mv_close settles it) */
+#define FROM_TAG 16u                             /* and where its knob stood before, put at the loop's start */
+#define DEAD_TAG 32u                             /* to go, all together (mv_sweep: one by one is too long for a block) */
+#define MV_NOTE 0x80u                            /* LEv.note from here on: a movement, its lane in the low bits, vel its value */
+#define IS_MOVE(e) ((e)->note & MV_NOTE)
+#define TAKE_WAIT 1.0e9f                         /* take_left: a take of a set length counts from its first note */
+#define PICKUP 48.0f                             /* a note this close before a bar line is that bar's */
 static void take_close(void);
+uint8_t mv_now[NLAYER][NMV];
+static void mv_close(void);
+static void mv_claim(int lay);
+LayPlaces lay_place;
+/* where a layer's take is: its length and first bar, once (its repeats are for the TRACKS page to ask for) */
+static void lay_put(int i, f32 len, f32 at)
+{
+    lay_len[i] = (uint16_t)len;
+    lay_place.l[i].at = (uint8_t)(at / (f32)seq_bar_ticks() + 0.5f);
+    lay_place.l[i].every = LAY_ONCE;
+    lay_place.l[i].nudge = 0;
+}
 static void rec_forget(void)
 {
     int i;
@@ -681,11 +707,11 @@ static void rec_forget(void)
     free_take = 0;
     if (take_left > 0.0f || free_dub)                       /* (a short take given up: its notes stay, once, as recorded) */
         for (i = 0; i < nlev; i++) {
-            if (lev[i].rsv == TAKE_TAG && lev[i].lay >= 1 && lev[i].lay <= NLAYER)
-                lay_len[lev[i].lay - 1] = (uint16_t)loop_len;
-            lev[i].rsv = 0;
+            if ((lev[i].rsv & TAKE_TAG) && lev[i].lay >= 1 && lev[i].lay <= NLAYER)
+                lay_put(lev[i].lay - 1, loop_len, 0.0f);
+            lev[i].rsv &= COPY_TAG | MOVE_TAG | FROM_TAG;
         }
-    take_len = take_left = 0.0f;
+    take_len = take_left = take_at = 0.0f;
     free_dub = 0;
     free_first = -1.0f;
     free_stop = 0.0f;
@@ -741,9 +767,13 @@ static void layer_snap(Layer *l)
 static void layers_close(void)
 {
     int i;
+    mv_close();
     for (i = 0; i < NLAYER; i++)
         if (st.layer[i].open) {
-            lay_len[i] = (uint16_t)(take_len > 0.0f ? take_len : loop_len);
+            if (take_len > 0.0f)
+                lay_put(i, take_len, take_at);
+            else
+                lay_put(i, loop_len, 0.0f);
             layer_snap(&st.layer[i]);
             st.layer[i].open = 0;
         }
@@ -756,7 +786,7 @@ static void song_drop(int i)
 {
     int j;
     songp.known &= (uint16_t)~(1u << i);
-    lay_len[i] = lay_send[i][0] = lay_send[i][1] = 0;
+    lay_zero(i);
     for (j = 0; j < NSONG; j++)
         songp.mask[j] &= (uint16_t)~(1u << i);
 }
@@ -768,7 +798,7 @@ static void layers_tidy(void)
     for (i = 0; i < NLAYER; i++)
         used[i] = 0;
     for (i = 0; i < nlev; i++)
-        if (lev[i].lay)
+        if (lev[i].lay && !IS_MOVE(&lev[i]))
             used[(lev[i].lay - 1) & (NLAYER - 1)] = 1;
     for (i = 0; i < NSTEP; i++)
         for (j = 0; j < NSNOTE; j++)
@@ -781,6 +811,10 @@ static void layers_tidy(void)
             for (j = 0; j < (int)sizeof(Layer); j++)
                 p[j] = 0;
         }
+    for (i = j = 0; i < nlev; i++)               /* (a movement goes with the last note of its layer) */
+        if (!IS_MOVE(&lev[i]) || (lev[i].rsv & MOVE_TAG) || (lev[i].lay && lev[i].lay <= NLAYER && st.layer[lev[i].lay - 1].part))
+            lev[j++] = lev[i];
+    nlev = j;
 }
 
 /* the layer what is played now goes into: the open one of the part in hand, or a new one. 0 when there is no
@@ -805,6 +839,7 @@ static int layer_take(void)
     st.layer[i].rsv[1] = 0;                      /* (a new layer: heard) */
     lay_born[i] = ++lay_births;
     layer_snap(&st.layer[i]);
+    mv_claim(i + 1);
     return i + 1;
 }
 
@@ -817,6 +852,7 @@ static int layer_of(int lay, int part)
 /* The layer view (0.3.1): a layer muted, or another soloed, plays nothing (its notes are skipped, as a
  * muted track's are); its volume is a gain on its voices in the mix. Only with LAYERS on: off, every
  * note follows the hand, layers or not. */
+static uint32_t lay_wait;                        /* bit l - 1: layer l was moved, and is heard again from the next bar */
 static uint32_t lay_hushed;                      /* bit l - 1: layer l is not heard, as of this block */
 SongParts songp;
 static int song_cur;                             /* the part playing (not saved: a song starts at its first) */
@@ -853,6 +889,9 @@ static f32 send_space(int v) { f32 x = (f32)v * 0.01f; return x * (0.25f + 0.55f
 static f32 lay_gain(int lay)
 {
     f32 c = (f32)(100 - iclamp(st.layer[(lay - 1) & (NLAYER - 1)].rsv[0], 0, 100)) * 0.01f;
+    int m = mv_now[(lay - 1) & (NLAYER - 1)][MV_VOL];
+    if (m)
+        c *= (f32)(m - 1) * 0.01f;
     return c * c;
 }
 static volatile int loop_state = LOOP_EMPTY;
@@ -976,6 +1015,22 @@ static void loop_release(void)
 /* SONG: a part is as long as the longest layer it lets be heard, as each layer's take was long */
 uint16_t lay_len[NLAYER];
 uint8_t lay_send[NLAYER][2];
+void lay_zero(int i)
+{
+    lay_len[i] = lay_send[i][0] = lay_send[i][1] = 0;
+    lay_place.l[i].at = lay_place.l[i].every = 0;
+    lay_place.l[i].nudge = 0;
+    lay_place.rsv[i >> 3] &= (uint8_t)~(1u << (i & 7));
+    for (int k = 0; k < NMV; k++)
+        mv_now[i][k] = 0;
+}
+/* how often a layer comes round, in ticks: its own length, or every so many bars; the loop's if it is heard once */
+static f32 lay_period(int i)
+{
+    int e = lay_place.l[i].every;
+    f32 p = e == LAY_ONCE ? loop_len : e ? (f32)(e * seq_bar_ticks()) : (f32)lay_len[i];
+    return p > 0.0f && p < loop_len ? p : loop_len;
+}
 static uint32_t have_gen = ~0u, lay_have;
 static volatile f32 play_end = 768.0f;
 static f32 part_end(void)
@@ -993,7 +1048,7 @@ static f32 part_end(void)
     }
     for (i = 0; i <= NLAYER; i++)
         if ((lay_have >> i & 1u) && !lay_hush(i)) {
-            uint32_t l = i ? lay_len[i - 1] : 0u;
+            uint32_t l = i ? (uint32_t)lay_period(i - 1) : 0u;
             if (!l || l >= len)
                 return loop_len;
             if (l > m)
@@ -1002,16 +1057,19 @@ static f32 part_end(void)
     return m ? (f32)m : loop_len;
 }
 
+static void mv_play(const LEv *e);
 static void loop_play_range(f32 a, f32 b)
 {
     int i;
     for (i = lev_find(a); i < nlev && (f32)lev[i].tick < b; i++) {
-        if (!(lev[i].on & 0x80)) {
+        if (IS_MOVE(&lev[i]))
+            mv_play(&lev[i]);
+        else if (!(lev[i].on & 0x80)) {
             int n = lev[i].note, vel = lev[i].vel ? lev[i].vel : 127;
             if (layers()) {                      /* each note on the part it was played on, past the arpeggiator */
                 int part = lev[i].part ? lev[i].part : live_part(), lay = layer_of(lev[i].lay, part);
                 if (lev[i].on & 1) {
-                    if (lay_hush(lay))
+                    if (lay_hush(lay) || (lay && (lay_wait >> (lay - 1) & 1u)))
                         continue;
                     voice_on_part(n, part, 1, lay, vel);
                     mout(1, n, vel);
@@ -1049,7 +1107,7 @@ static void loop_tick(f32 dticks)
         a = loop_pos;
         b = a + over;
     }
-    if (s == LOOP_DUB && free_dub && b >= loop_len) {
+    if (s == LOOP_DUB && free_dub && b >= loop_len && free_first >= 0.0f) {   /* (knobs alone: round the loop it is) */
         if (loop_len + free_base <= free_cap())
             dub_extend();
         else {                                   /* (as long as a loop can be: the take ends as it comes round) */
@@ -1059,6 +1117,11 @@ static void loop_tick(f32 dticks)
         }
     }
     end = part_end();
+    if (lay_wait) {                              /* (from an eighth before the bar line: a note nudged early is in) */
+        f32 bt = (f32)seq_bar_ticks();
+        if (ifloor((a + PICKUP) / bt) != ifloor((b + PICKUP) / bt))
+            lay_wait = 0;
+    }
     if (s != LOOP_REC)
         loop_play_range(a, b < end ? b : end);
     if (s == LOOP_DUB && take_left > 0.0f && (take_left -= dticks) <= 0.0f) {
@@ -1130,6 +1193,12 @@ static f32 chord_end(int note, int part, f32 t, f32 q)
     return t;
 }
 
+static f32 bar_of(f32 t)                         /* the start of the bar a note at t is in */
+{
+    f32 bt = (f32)seq_bar_ticks();
+    return (f32)ifloor((t + PICKUP) / bt) * bt;
+}
+
 static void loop_record(int note, int on, int vel)
 {
     static const f32 Q[3] = {0.0f, 24.0f, 48.0f};
@@ -1168,8 +1237,15 @@ static void loop_record(int note, int on, int vel)
         t -= loop_len;
     if (on && t < 0.0f)
         t += loop_len;
-    if (on && free_dub && free_first < 0.0f)
+    if (on && free_first < 0.0f) {
         free_first = loop_pos;
+        if (take_left >= TAKE_WAIT) {            /* (a set length, counted from the bar its first note is in) */
+            take_at = bar_of(loop_pos);
+            take_left = take_at + take_len - loop_pos;
+            if (take_at >= loop_len)
+                take_at = 0.0f;
+        }
+    }
     if (on) {                                    /* (its note-off goes in where it did, whatever is in hand by then) */
         part = live_part();
         lay = !layers() ? 0 : chord_now == CH_AFTER ? chord_lay : layer_take();
@@ -1212,21 +1288,33 @@ static void loop_record(int note, int on, int vel)
 
 /* ---- a take's own length (0.4.0, #69): with LAYERS on and a loop there, BARS is the next take's length.
  * Longer than the loop: the loop is repeated out to it first (each layer plays again, as it was) and the take
- * goes on over all of it. Shorter: the take closes itself once that long, and what it recorded is repeated
- * out over the loop (a 2-bar drum under 16 bars). Bars are powers of two, so one always divides the other;
+ * goes on over all of it. Shorter: the take closes itself once that long, counted from the bar of its first note.
+ * Either way what was played stays where it was played, once: the layer's place (LayPlace) says where that is, and
+ * the TRACKS page has it moved or repeated (lay_edit). Bars are powers of two, so one always divides the other;
  * a meter changed since (no whole number of takes in the loop) leaves the take as long as the loop. */
 
-static void lay_len_keep(void)
+static void lay_len_keep(f32 was)                /* the loop made longer: what was once round it comes every time round it was */
+{
+    int i, n = (int)(was / (f32)seq_bar_ticks() + 0.5f);
+    for (i = 0; i < NLAYER; i++)
+        if (st.layer[i].part && !st.layer[i].open) {
+            if (!lay_len[i])
+                lay_len[i] = (uint16_t)was;
+            if (lay_place.l[i].every == LAY_ONCE)
+                lay_place.l[i].every = (uint8_t)((f32)lay_len[i] >= was ? 0 : n);
+        }
+}
+static void lay_len_fit(void)                    /* and back: every time round is once */
 {
     int i;
     for (i = 0; i < NLAYER; i++)
-        if (st.layer[i].part && !st.layer[i].open && !lay_len[i])
-            lay_len[i] = (uint16_t)loop_len;
+        if (st.layer[i].part && !st.layer[i].open && lay_len[i] && lay_period(i) >= loop_len)
+            lay_place.l[i].every = LAY_ONCE;
 }
 static void loop_extend(f32 want)               /* every event again, a loop's length on, out to want */
 {
     int n0 = nlev, k, i, copies = (int)(want / loop_len + 0.5f);
-    lay_len_keep();
+    lay_len_keep(loop_len);
     for (k = 1; k < copies; k++)
         for (i = 0; i < n0; i++) {
             if (nlev + nopen + 1 > NLEV) {
@@ -1236,6 +1324,7 @@ static void loop_extend(f32 want)               /* every event again, a loop's l
             lev[nlev] = lev[i];                  /* (each copy after the last, a loop later: still in order) */
             lev[nlev].tick = (uint16_t)(lev[i].tick + (f32)k * loop_len);
             lev[nlev].on &= 0x7F;
+            lev[nlev].rsv = COPY_TAG;
             nlev++;
         }
 done:
@@ -1243,64 +1332,231 @@ done:
     loop_gen++;
 }
 
+static f32 step_pos(void);
+static f32 pat_ticks(void);
+static volatile int step_playing;
+/* A take over a loop the pattern is longer than, or does not come out even with: the loop is repeated out until they
+ * do, or the take, longer than the loop, would start elsewhere in the pattern the next time PLAY is pressed. */
+static void pat_fit(void)
+{
+    f32 p = pat_ticks(), l = loop_len, best = 1.0e9f, at = step_pos();
+    int k, j, pick = 0;
+    for (k = 1; k <= 4 && absf((f32)k * l - (f32)ifloor((f32)k * l / p + 0.5f) * p) > 0.5f; k++)
+        ;
+    if (k == 1 || k > 4 || (f32)k * l > free_cap() || nlev * k > NLEV)
+        return;
+    for (j = 0; j < k; j++) {
+        f32 d = loop_pos + (f32)j * l - at;
+        d = absf(d - (f32)ifloor(d / p + 0.5f) * p);
+        if (d < best - 0.5f) {
+            best = d;
+            pick = j;
+        }
+    }
+    loop_extend((f32)k * l);
+    loop_pos += (f32)pick * l;
+}
+
 static void take_fit(void)                       /* at a take's start over a loop: BARS against the loop */
 {
     f32 want = (f32)(loop_bars() * seq_bar_ticks()), r;
-    take_len = take_left = 0.0f;
+    int pat = layers() && step_playing;          /* (over the pattern, with nothing in the loop yet: its length is there) */
+    take_gen = loop_gen;
+    take_nlev = nlev;
+    take_l0 = loop_len;
+    take_len = take_left = take_at = 0.0f;
+    free_first = -1.0f;
+    if (pat && nlev && !songp.on)
+        pat_fit();
     if (st.seq[1] == BARS_FREE) {
-        free_dub = nlev && !songp.on;
+        free_dub = (nlev || pat) && !songp.on;
         free_base = loop_len;
-        free_first = -1.0f;
         free_stop = 0.0f;
         return;
     }
-    if (!layers() || !nlev || want == loop_len)
+    if (!layers() || (!nlev && !pat) || (want == loop_len && nlev))
         return;
     r = want > loop_len ? want / loop_len : loop_len / want;
     if (r != (f32)(int)r)
         return;
-    if (want > loop_len)
+    if (want > loop_len) {
         loop_extend(want);
-    else
-        take_len = take_left = want;
+        if (nlev)
+            return;
+    }
+    take_len = want;
+    take_left = TAKE_WAIT;
 }
 
+static void take_same(void)                      /* a take ended: with nothing in it the loop is the one there was, so */
+{                                                /* no save, which costs the sound time (app.c, ring_step) */
+    if (take_nlev >= 0 && nlev == take_nlev && loop_len == take_l0 && free_first < 0.0f)
+        loop_gen = take_gen;
+    take_nlev = -1;
+}
 static void loop_record(int note, int on, int vel);
-static void take_close(void)                     /* a short take, its length up: closed, and repeated out */
+static void take_close(void)                     /* a take over the loop ends: it is where it was played */
 {
-    int i, k, n, copies = (int)(loop_len / take_len + 0.5f);
+    int i, some = 0;
+    f32 bt = (f32)seq_bar_ticks();
     for (i = 0; i < 128; i++)                    /* (keys still down: their notes end here, in the take) */
         if (rec_open[i >> 5] >> (i & 31) & 1u)
             loop_record(i, 0, 0);
-    n = nlev;
-    for (i = 0; i < n; i++) {
-        int j;
-        LEv e;
-        for (j = 0; j < nlev && lev[j].rsv != TAKE_TAG; j++)
-            ;
-        if (j == nlev)
-            break;
-        lev[j].rsv = 0;
-        lev[j].on &= 0x7F;                       /* (heard from now on, as a closed take's notes are) */
-        e = lev[j];
-        for (k = 1; k < copies; k++) {
-            f32 t = (f32)e.tick + (f32)k * take_len;
-            LEv *d;
-            if (t >= loop_len)
-                t -= loop_len;
-            if (nlev + nopen + 1 > NLEV) {
-                loop_full++;
-                break;
-            }
-            d = lev_insert((uint16_t)t);
-            *d = e;
-            d->tick = (uint16_t)t;
+    for (i = 0; i < nlev; i++)
+        if (lev[i].rsv & TAKE_TAG) {
+            lev[i].rsv &= COPY_TAG;
+            lev[i].on &= 0x7F;                   /* (heard from now on, as a closed take's notes are) */
+            if (lev[i].lay)
+                lay_put(lev[i].lay - 1, take_len, take_at);
+            some = 1;
         }
-    }
     layers_close();
-    take_len = take_left = 0.0f;
-    loop_state = LOOP_PLAY;
+    if (some) {
+        take_n_at = (int)(take_at / bt + 0.5f);
+        take_n_len = (int)(take_len / bt + 0.5f);
+        take_n++;
+    }
+    loop_state = nlev ? LOOP_PLAY : LOOP_EMPTY;  /* (nothing played over the pattern: no loop) */
     rec_forget();
+    lay_len_fit();
+    loop_gen++;
+    take_same();
+}
+
+/* ---- a layer moved or repeated (the TRACKS page): START and NUDGE shift it, PLAYS says how often it comes round.
+ * Its repeats are notes of the loop like any other, marked, so they can be taken off again. */
+static int lev_end(int i)                        /* the end of the note that starts at event i, round the loop (i: none) */
+{
+    int j, k;
+    for (j = 1; j < nlev; j++) {
+        k = i + j < nlev ? i + j : i + j - nlev;
+        if (lev[k].note == lev[i].note && lev[k].lay == lev[i].lay && lev[k].part == lev[i].part)
+            return lev[k].on & 1 ? i : k;
+    }
+    return i;
+}
+static f32 round_in(f32 t, f32 l) { return t - (f32)ifloor(t / l) * l; }
+static int lev_put(const LEv *e, f32 t)          /* another of it at t, at the end: lev_sort is to follow */
+{
+    if (nlev + nopen + 1 > NLEV) {
+        loop_full++;
+        return 0;
+    }
+    lev[nlev] = *e;
+    lev[nlev].tick = (uint16_t)t;
+    lev[nlev++].rsv = COPY_TAG;
+    return 1;
+}
+static void lev_sort(void);
+/* Main loop: with a long loop this takes about as long as a block of sound, too long to do inside one (it popped). The
+ * sequencers and the events wait meanwhile (lev_busy, in block()), a few ms at most, and then catch up. */
+static volatile int lev_busy;
+static uint32_t edit_blk;                        /* when a layer was last moved, in blocks, and that one was */
+static int edited;
+static int mv_whole(int lay, f32 len);
+static void mv_chase(void);
+static APART void lay_edit(int lay, int what, int v)
+{
+    LayPlace *p = &lay_place.l[lay - 1];
+    f32 bt = (f32)seq_bar_ticks(), l = loop_len, shift = 0.0f, per, start, len;
+    int i, j, k, n, bars = (int)(l / bt + 0.5f), marked = 0, some = 0, even, whole = 0;
+    if (loop_state == LOOP_REC || loop_state == LOOP_DUB || absf(l - (f32)bars * bt) > 0.5f)
+        return;
+    for (i = 0; i < nlev; i++)
+        if (lev[i].lay == lay && !IS_MOVE(&lev[i])) {
+            some = 1;
+            marked |= lev[i].rsv & COPY_TAG;
+        }
+    if (!some)
+        return;
+    if (!lay_len[lay - 1])
+        lay_len[lay - 1] = (uint16_t)l;
+    len = minf((f32)lay_len[lay - 1], l);
+    if (!marked && lay_period(lay - 1) < l)      /* (repeated out by a version that did not mark them) */
+        for (i = 0; i < nlev; i++)
+            if (lev[i].lay == lay && !IS_MOVE(&lev[i]) && (f32)lev[i].tick >= len)
+                lev[i].rsv |= COPY_TAG;
+    whole = mv_whole(lay, len);
+    post((uint32_t)EV_PLACE << 8 | (uint32_t)lay);
+    for (i = 0; i < nlev; i++)                   /* what was played, each note with its own end */
+        if (lev[i].lay == lay && (lev[i].on & 1) && !(lev[i].rsv & COPY_TAG)) {
+            lev[i].rsv |= KEEP_TAG;
+            lev[lev_end(i)].rsv |= KEEP_TAG;
+        } else if (lev[i].lay == lay && IS_MOVE(&lev[i]) && (!(lev[i].rsv & COPY_TAG) || (whole >> (lev[i].note & 7) & 1)))
+            lev[i].rsv |= KEEP_TAG;
+    if (what == PLACE_START) {
+        k = iclamp(p->at + v, 0, bars - 1);
+        shift = (f32)(k - p->at) * bt;
+        p->at = (uint8_t)k;
+    } else if (what == PLACE_NUDGE) {
+        k = iclamp(p->nudge + v, -NUDGE_MAX, NUDGE_MAX);
+        shift = (f32)(k - p->nudge) * 24.0f;
+        p->nudge = (int8_t)k;
+    } else
+        p->every = (uint8_t)v;
+    for (i = j = 0; i < nlev; i++) {
+        LEv e = lev[i];
+        if (e.lay == lay) {
+            if (!(e.rsv & KEEP_TAG))
+                continue;
+            e.rsv = 0;
+            e.on &= 0x7F;
+            if (e.note != (MV_NOTE | MV_VOL))
+                e.tick = (uint16_t)round_in((f32)e.tick + shift, l);
+        }
+        lev[j++] = e;
+    }
+    nlev = j;
+    lev_sort();
+    per = lay_period(lay - 1);
+    start = (f32)p->at * bt + (f32)p->nudge * 24.0f;
+    n = (int)(l / per + 0.5f);
+    even = absf((f32)n * per - l) < 0.5f;        /* (else the last is cut short at the loop's end, and one before the first) */
+    for (i = 0, j = nlev; per < l && i < j; i++)
+        if (lev[i].lay == lay && IS_MOVE(&lev[i])) {     /* (its knobs come round with it) */
+            LEv m = lev[i];
+            f32 at = round_in((f32)m.tick - start, l), t;
+            if (whole >> (m.note & 7) & 1)
+                continue;
+            for (k = even ? 1 : -(int)(start / per) - 1; even ? k < n : start + (f32)k * per < l; k++) {
+                t = start + (f32)k * per + at;
+                if (k && (even || (t >= 0.0f && t < l)) && !lev_put(&m, even ? round_in(t, l) : t))
+                    goto full;
+            }
+        } else if (lev[i].lay == lay && (lev[i].on & 1)) {
+            LEv on = lev[i], off;
+            f32 at = round_in((f32)on.tick - start, l), d;
+            k = lev_end(i);
+            if (k == i)
+                continue;
+            off = lev[k];
+            d = round_in((f32)off.tick - (f32)on.tick, l);
+            if (at >= maxf(len, l - PICKUP))
+                at -= l;
+            for (k = even ? 1 : -(int)(start / per) - 1; even ? k < n : start + (f32)k * per < l; k++) {
+                f32 t = start + (f32)k * per + at, e;
+                if (!k)
+                    continue;
+                if (even) {
+                    t = round_in(t, l);
+                    e = round_in(t + d, l);
+                } else {
+                    if (t < maxf(0.0f, start + len - l) || t >= l - 1.0f)
+                        continue;
+                    e = minf(t + d, l - 1.0f);
+                }
+                if (nlev + nopen + 2 > NLEV) {
+                    loop_full++;
+                    goto full;
+                }
+                lev_put(&on, t);
+                lev_put(&off, e);
+            }
+        }
+full:
+    lev_sort();
+    lay_len_fit();
+    mv_chase();
     loop_gen++;
 }
 
@@ -1346,7 +1602,7 @@ static void free_wrap(f32 len)
             loop_record(i, 0, 0);
     for (i = 0; i < nlev; i++) {
         lev[i].on &= 0x7F;
-        lev[i].rsv = 0;
+        lev[i].rsv &= COPY_TAG | MOVE_TAG | FROM_TAG;
     }
     loop_state = LOOP_PLAY;
     rec_forget();
@@ -1371,9 +1627,10 @@ static void dub_extend(void)
 {
     int n0 = nlev, i;
     f32 from = loop_len - free_base;
-    lay_len_keep();
+    if (from <= 0.0f)
+        lay_len_keep(loop_len);
     for (i = 0; i < n0; i++)
-        if (lev[i].rsv != TAKE_TAG && (f32)lev[i].tick >= from) {
+        if (!(lev[i].rsv & (TAKE_TAG | MOVE_TAG)) && (f32)lev[i].tick >= from) {
             if (nlev + nopen + 1 > NLEV) {
                 loop_full++;
                 break;
@@ -1381,6 +1638,7 @@ static void dub_extend(void)
             lev[nlev] = lev[i];                  /* (after every event there: still in order) */
             lev[nlev].tick = (uint16_t)((f32)lev[i].tick + free_base);
             lev[nlev].on &= 0x7F;
+            lev[nlev].rsv = COPY_TAG;
             nlev++;
         }
     loop_len += free_base;
@@ -1401,35 +1659,383 @@ static void lev_sort(void)
         }
 }
 
-/* The take's length: from the bar its first note is in (an eighth before a bar line is that bar's), the whole
- * bars to REC, the nearest that fits the loop: a part of it (repeated out over it) or a multiple (the loop
- * repeated under it). */
-static f32 dub_len(f32 *start)
+/* ---- movements (MOVES): a knob turned in a take ------------------------------------------------
+ * Each step of it is an event of the loop, among the notes: MV_NOTE | its lane, vel its value, never a note-on, so
+ * what the loop does with its events (grown, saved, a layer cleared) it does with these. A sound knob's movement is
+ * the take's own layer's; in a take with no note yet, that of the instrument's newest layer, until a note opens one
+ * (mv_claim). Volume is a closed layer's, over its own level. As the take ends mv_close settles them: what was there
+ * under the hand goes, the rest stays. A movement within the layer's own length moves and repeats with it; one that
+ * goes on past it is the whole loop's (mv_whole), and only moves. Volume's is always the loop's. */
+#define MV_STEP 6                                /* ticks between two steps of one (31 ms at 120) */
+#define MV_HAND 48                               /* a turn holds off what was there for so long after it */
+static uint8_t mv_hand[NLAYER][NMV];             /* sixths of that left, while the hand has it */
+static uint8_t mv_pre[4], mv_pre_on;             /* where the live knobs stood before they were turned in this take, 1 up */
+static int mv_pre_inst;
+static f32 mv_acc;
+static volatile int mv_any, mv_lay, mv_lane;     /* the take has some; the last one's */
+
+static int mv_is(const LEv *e, int lay, int lane) { return e->note == (MV_NOTE | (uint32_t)lane) && e->lay == lay; }
+static void mv_drop(int i)
 {
-    f32 bt = (f32)seq_bar_ticks(), lb = free_base / bt, n, best;
-    int d, ib = (int)(lb + 0.5f);
-    *start = free_first < 0.0f ? 0.0f : (f32)ifloor((free_first + 48.0f) / bt) * bt;
-    n = maxf(0.0f, (loop_pos - *start) / bt);
-    best = (f32)imax(1, ifloor(n / lb + 0.5f)) * lb;
-    if (absf(lb - (f32)ib) < 0.01f)
-        for (d = 1; d < ib; d++)
-            if (ib % d == 0 && absf(n - (f32)d) < absf(n - best))
-                best = (f32)d;
-    return best * bt;
+    for (nlev--; i < nlev; i++)
+        lev[i] = lev[i + 1];
+}
+static void mv_sweep(void)
+{
+    int i, j;
+    for (i = j = 0; i < nlev; i++)
+        if (!(lev[i].rsv & DEAD_TAG))
+            lev[j++] = lev[i];
+    nlev = j;
+}
+static LEv *mv_put(int lay, int lane, f32 tick, int v, uint32_t rsv)
+{
+    LEv *e = nlev + nopen + 1 > NLEV ? 0 : lev_insert((uint16_t)tick);
+    if (!e) {
+        loop_full++;
+        return 0;
+    }
+    e->tick = (uint16_t)tick;
+    e->note = (uint8_t)(MV_NOTE | (uint32_t)lane);
+    e->on = 0;
+    e->part = lay ? st.layer[lay - 1].part : live_part();
+    e->lay = (uint8_t)lay;
+    e->vel = (uint8_t)iclamp(v, 0, 100);
+    e->rsv = (uint8_t)rsv;
+    return e;
+}
+static void mv_play(const LEv *e)
+{
+    int l = e->lay - 1, k = e->note & 7;
+    if (layers() && l >= 0 && l < NLAYER && k < NMV && !mv_hand[l][k] && !MOVES_OFF(l))
+        mv_now[l][k] = (uint8_t)(e->vel + 1u);
+}
+/* where every movement stands at loop_pos (the last step before it, round the loop); with MOVES off, at its start */
+static APART void mv_chase(void)
+{
+    uint16_t best[NLAYER][NMV];
+    f32 l = loop_len, bt = (f32)seq_bar_ticks();
+    int i, k;
+    for (i = 0; i < NLAYER; i++)
+        for (k = 0; k < NMV; k++) {
+            best[i][k] = 0xFFFFu;
+            if (!mv_hand[i][k])
+                mv_now[i][k] = 0;
+        }
+    for (i = 0; i < nlev; i++) {
+        int y = lev[i].lay - 1;
+        f32 d = loop_pos;
+        k = lev[i].note & 7;
+        if (!IS_MOVE(&lev[i]) || y < 0 || y >= NLAYER || k >= NMV || mv_hand[y][k])
+            continue;
+        if (MOVES_OFF(y)) {
+            f32 s = k == MV_VOL ? 0.0f : (f32)lay_place.l[y].at * bt + (f32)lay_place.l[y].nudge * 24.0f;
+            d = round_in((f32)lev[i].tick - s, l);
+        } else
+            d = round_in(d - (f32)lev[i].tick, l);
+        if ((uint16_t)d <= best[y][k]) {
+            best[y][k] = (uint16_t)d;
+            mv_now[y][k] = (uint8_t)(lev[i].vel + 1u);
+        }
+    }
+}
+/* the lanes with a step of their own outside the layer's own length: the loop's, not to be repeated with it */
+static int mv_whole(int lay, f32 len)
+{
+    f32 s = (f32)lay_place.l[lay - 1].at * (f32)seq_bar_ticks() + (f32)lay_place.l[lay - 1].nudge * 24.0f;
+    int i, m = 1 << MV_VOL;
+    for (i = 0; i < nlev; i++)
+        if (IS_MOVE(&lev[i]) && lev[i].lay == lay && !(lev[i].rsv & COPY_TAG) && round_in((f32)lev[i].tick - s, loop_len) >= len)
+            m |= 1 << (lev[i].note & 7);
+    return m;
+}
+/* the layer a sound knob is turned for: the take's own, or the newest there is of the instrument (0: none yet) */
+static int mv_target(void)
+{
+    int i, best = 0, part = live_part();
+    for (i = 0; i < NLAYER; i++)
+        if (st.layer[i].open && st.layer[i].part == part)
+            return i + 1;
+    for (i = 0; i < NLAYER; i++)
+        if (st.layer[i].part && !st.layer[i].open && PART_INST(st.layer[i].part) == cur_i && (!best || lay_born[i] >= lay_born[best - 1]))
+            best = i + 1;
+    return best;
+}
+static APART void mv_take(int lay, int lane, int v, int was)
+{
+    int i, t = (int)loop_pos, have = 0, done = 0;
+    if ((loop_state != LOOP_REC && loop_state != LOOP_DUB) || !layers() || lane >= NMV || lay > NLAYER || (lane == MV_VOL) != (lay > 0))
+        return;
+    if (lay && (!st.layer[lay - 1].part || st.layer[lay - 1].open))
+        return;
+    if (!lay) {
+        if (mv_pre_inst != cur_i)
+            mv_pre_on = 0;
+        mv_pre_inst = cur_i;
+        if (!(mv_pre_on >> lane & 1u))
+            mv_pre[lane] = (uint8_t)was;
+        mv_pre_on |= (uint8_t)(1u << lane);
+        lay = mv_target();
+    }
+    mv_any = 1;
+    mv_lay = lay;
+    mv_lane = lane;
+    if (t >= (int)loop_len)
+        t = 0;
+    for (i = 0; i < nlev && !have; i++)
+        have = mv_is(&lev[i], lay, lane);
+    if (!have && lay && !st.layer[lay - 1].open) {   /* its first: from where the layer has it, at the loop's start */
+        Layer *l = &st.layer[lay - 1];
+        int from = lane == MV_VOL ? 100 - iclamp(l->rsv[0], 0, 100) : l->knob[lane];
+        if (!mv_put(lay, lane, 0.0f, from, MOVE_TAG | FROM_TAG))
+            return;
+        if (lane == MV_VOL)                      /* (its level is in the movement now: VOLUME is over the whole of it) */
+            l->rsv[0] = 0;
+    }
+    for (i = lev_find((f32)(t - MV_STEP + 1)); i < nlev && lev[i].tick < t + MV_HAND; i++)
+        if (mv_is(&lev[i], lay, lane) && (lev[i].rsv & MOVE_TAG) && !(lev[i].rsv & FROM_TAG && lev[i].tick <= t && t)) {
+            if (lev[i].tick <= t && !done) {
+                lev[i].vel = (uint8_t)iclamp(v, 0, 100);
+                lev[i].rsv = MOVE_TAG;
+                done = 1;
+            } else if (lev[i].tick > t)          /* (a time round before this one's) */
+                mv_drop(i--);
+        }
+    if (!done)
+        mv_put(lay, lane, (f32)t, v, MOVE_TAG);
+    if (lay) {
+        mv_now[lay - 1][lane] = (uint8_t)(iclamp(v, 0, 100) + 1);
+        mv_hand[lay - 1][lane] = MV_HAND / MV_STEP;
+    }
+    loop_gen++;
+}
+/* a note opened a layer: the sound knobs turned so far in the take were for it */
+static APART void mv_claim(int lay)
+{
+    int i, j, own = 0;
+    if (!mv_any)
+        return;
+    for (i = j = 0; i < nlev; i++) {
+        LEv e = lev[i];
+        if (IS_MOVE(&e) && (e.rsv & MOVE_TAG) && (e.note & 7) != MV_VOL && PART_INST(e.part) == PART_INST(st.layer[lay - 1].part)
+            && !(e.lay && e.lay <= NLAYER && st.layer[e.lay - 1].open)) {
+            if (e.lay && e.lay <= NLAYER)
+                mv_hand[e.lay - 1][e.note & 7] = 0;
+            if (e.rsv & FROM_TAG)
+                continue;
+            e.lay = (uint8_t)lay;
+            e.part = st.layer[lay - 1].part;
+            own = 1;
+        }
+        lev[j++] = e;
+    }
+    nlev = j;
+    if (own) {
+        if (mv_lane != MV_VOL)
+            mv_lay = lay;
+        mv_chase();
+    }
+}
+/* the hand lets go of it: once round the block */
+static void mv_tick(f32 dticks)
+{
+    int i, k;
+    if (!mv_any || (mv_acc += dticks) < (f32)MV_STEP)
+        return;
+    mv_acc -= (f32)MV_STEP;
+    for (i = 0; i < NLAYER; i++)
+        for (k = 0; k < NMV; k++)
+            if (mv_hand[i][k])
+                mv_hand[i][k]--;
+}
+/* a layer made in this take: its movement from its own start on, and no further than it goes */
+static void mv_settle_new(int lay, int lane, f32 s, f32 len)
+{
+    f32 l = loop_len, far = -1.0f;
+    int i, v = lane < 4 && (mv_pre_on >> lane & 1u) && mv_pre_inst == PART_INST(st.layer[lay - 1].part) ? mv_pre[lane] : -1, first = 0;
+    for (i = 0; i < nlev; i++)
+        if (mv_is(&lev[i], lay, lane)) {
+            f32 d = round_in((f32)lev[i].tick - s, l);
+            if (d >= len) {                      /* (turned before its first bar: it starts from there) */
+                if (d > (l + len) * 0.5f && d > far) {
+                    far = d;
+                    v = lev[i].vel;
+                }
+                lev[i].rsv = DEAD_TAG;
+            } else {
+                first |= d < 0.5f;
+                lev[i].rsv = 0;
+            }
+        }
+    mv_sweep();
+    if (!first && v >= 0)
+        mv_put(lay, lane, round_in(s, l), v, 0);
+}
+/* one there was before: what this take turned over what it had */
+static void mv_settle_old(int lay, int lane)
+{
+    f32 l = loop_len, s, len;
+    int i, j, k, v = -1, at_end = 0;
+    for (i = 0; i < nlev; i++) {
+        if (!mv_is(&lev[i], lay, lane))
+            continue;
+        if (!(lev[i].rsv & MOVE_TAG))            /* (back from it, round the loop, as far as the hand holds) */
+            for (k = i, j = 0; j < nlev; j++) {
+                k = k ? k - 1 : nlev - 1;
+                if (round_in((f32)lev[i].tick - (f32)lev[k].tick, l) >= (f32)MV_HAND)
+                    break;
+                if (mv_is(&lev[k], lay, lane) && (lev[k].rsv & (MOVE_TAG | FROM_TAG)) == MOVE_TAG) {
+                    lev[i].rsv |= DEAD_TAG;
+                    break;
+                }
+            }
+    }
+    mv_sweep();
+    len = lay_len[lay - 1] ? (f32)lay_len[lay - 1] : l;
+    s = (f32)lay_place.l[lay - 1].at * (f32)seq_bar_ticks() + (f32)lay_place.l[lay - 1].nudge * 24.0f;
+    s = round_in(s + len, l);
+    for (i = 0; i < nlev; i++)
+        if (mv_is(&lev[i], lay, lane)) {
+            lev[i].rsv = 0;
+            at_end |= absf((f32)lev[i].tick - s) < 0.5f;
+            if ((f32)lev[i].tick <= s || v < 0)
+                v = lev[i].vel;
+        }
+    if (lane != MV_VOL && !at_end && v >= 0 && lay_period(lay - 1) < l && len < l)
+        mv_put(lay, lane, s, v, 0);              /* (a step past its own length: it is the loop's, as it was played) */
+}
+/* the take ends (layers_close, its layers still open) */
+static APART void mv_close(void)
+{
+    uint8_t had[NLAYER];
+    int i, k;
+    if (!mv_any)
+        return;
+    mv_any = 0;
+    for (i = 0; i < NLAYER; i++) {
+        had[i] = 0;
+        for (k = 0; k < NMV; k++)
+            mv_hand[i][k] = 0;
+    }
+    for (i = 0; i < nlev; i++)
+        if (IS_MOVE(&lev[i]) && (lev[i].rsv & MOVE_TAG)) {
+            int y = lev[i].lay;
+            if (y && y <= NLAYER && st.layer[y - 1].part)
+                had[y - 1] |= (uint8_t)(1u << (lev[i].note & 7));
+            else
+                lev[i].rsv |= DEAD_TAG;          /* (no note came, and there is no layer of the instrument's) */
+        }
+    mv_sweep();
+    for (i = 0; i < NLAYER; i++)
+        for (k = 0; k < NMV; k++)
+            if (had[i] >> k & 1u) {
+                if (st.layer[i].open)
+                    mv_settle_new(i + 1, k, take_len > 0.0f ? take_at : 0.0f, take_len > 0.0f ? take_len : loop_len);
+                else
+                    mv_settle_old(i + 1, k);
+                take_nlev = -1;                  /* (something to save, notes or none) */
+            }
+    mv_pre_on = 0;
+    if (!nlev && loop_state != LOOP_ARMED)
+        loop_state = LOOP_EMPTY;
+    mv_chase();
+    loop_gen++;
+}
+/* a layer's movement in these lanes, gone */
+static APART void mv_clear(int lay, int lanes)
+{
+    int i, vol = 0;
+    if (lay < 1 || lay > NLAYER || loop_state == LOOP_REC || loop_state == LOOP_DUB)
+        return;
+    for (i = 0; i < nlev; i++)
+        if (IS_MOVE(&lev[i]) && lev[i].lay == lay && lanes >> (lev[i].note & 7) & 1) {
+            if ((lev[i].note & 7) == MV_VOL && !vol) {   /* (its level went into the movement as it was made: back to it) */
+                uint8_t *c = &st.layer[lay - 1].rsv[0];
+                *c = (uint8_t)(100 - ((100 - iclamp(*c, 0, 100)) * lev[i].vel + 50) / 100);
+                vol = 1;
+            }
+            lev[i].rsv |= DEAD_TAG;
+        }
+    mv_sweep();
+    loop_gen++;
+    if (!nlev && loop_state != LOOP_ARMED) {
+        loop_pos = 0.0f;
+        loop_state = LOOP_EMPTY;
+    }
+}
+void eng_moves_clear(int lay, int lanes) { post((uint32_t)EV_MOVES << 8 | (uint32_t)lay | (uint32_t)lanes << 16); }
+void eng_post_turn(int lay, int lane, int v, int was)
+{
+    post((uint32_t)EV_TURN << 8 | (uint32_t)(lane | lay << 3) | (uint32_t)iclamp(v, 0, 100) << 16 | (uint32_t)iclamp(was, 0, 100) << 24);
+}
+int eng_move_next(int i, int lay, int lane, int *tick, int *v, int *fresh)
+{
+    int ne = nlev;
+    for (; i < ne && i < NLEV; i++)
+        if (mv_is(&lev[i], lay, lane)) {
+            *tick = lev[i].tick;
+            *v = lev[i].vel;
+            *fresh = (lev[i].rsv & (MOVE_TAG | FROM_TAG)) == MOVE_TAG;
+            return i + 1;
+        }
+    return 0;
+}
+int eng_moves(int lay)
+{
+    static uint8_t m[NLAYER];
+    static uint32_t gen = ~0u;
+    int i, ne = nlev;
+    if (gen != loop_gen) {                       /* (read again only when the loop has changed) */
+        gen = loop_gen;
+        for (i = 0; i < NLAYER; i++)
+            m[i] = 0;
+        for (i = 0; i < ne && i < NLEV; i++)
+            if (IS_MOVE(&lev[i]) && lev[i].lay && lev[i].lay <= NLAYER)
+                m[lev[i].lay - 1] |= (uint8_t)(1u << (lev[i].note & 7));
+    }
+    return lay >= 1 && lay <= NLAYER ? m[lay - 1] : 0;
+}
+int eng_move_hand(int *lay, int *lane)
+{
+    *lay = mv_lay;
+    *lane = mv_lane;
+    return mv_any;
 }
 
-/* the end: the loop its old length or the take's multiple of it, the repeats begun past that dropped, the
- * take's notes after its end moved to its start and all into the loop, then repeated out over it */
+/* The take's length: from the bar its first note is in (an eighth before a bar line is that bar's), the whole
+ * bars to REC (pressed up to a quarter of a bar late, those before it; up to a half, with nothing played in it). */
+static f32 dub_len(f32 *start)
+{
+    f32 bt = (f32)seq_bar_ticks(), lb = free_base / bt, n;
+    int i, r;
+    *start = free_first < 0.0f ? 0.0f : bar_of(free_first);
+    if (free_first < 0.0f)
+        return free_base;
+    n = maxf(0.0f, (loop_pos - *start) / bt);
+    if (absf(lb - (f32)(int)(lb + 0.5f)) > 0.01f)    /* (a loop of another meter: whole ones of it) */
+        return (f32)imax(1, ifloor(n / lb + 0.5f)) * free_base;
+    r = imax(1, -ifloor(0.25f - n));
+    if (r > 1 && n - (f32)(r - 1) < 0.5f) {
+        for (i = 0; i < nlev; i++)
+            if ((lev[i].rsv & TAKE_TAG) && (lev[i].on & 1) && (f32)lev[i].tick >= *start + (f32)(r - 1) * bt - PICKUP)
+                break;
+        if (i == nlev)
+            r--;
+    }
+    return minf((f32)r * bt, maxf(free_base, free_cap()));
+}
+
+/* the end: the loop its old length, or as many of it as the take needs, the repeats begun past that dropped, the
+ * take's notes where they were played (past the loop's end, round it) */
 static void dub_finish(void)
 {
-    f32 start, t = dub_len(&start), len = maxf(t, free_base), e = loop_pos;
+    f32 start, t = dub_len(&start), len = (f32)imax(1, -ifloor(0.001f - t / free_base)) * free_base, e = loop_pos;
     int i, j;
     for (i = j = 0; i < nlev; i++) {
         LEv v = lev[i];
-        if (v.rsv == TAKE_TAG) {
+        v.on &= 0x7F;                            /* (the loop came round under the take: the notes of a take just before it */
+        if (v.rsv & (TAKE_TAG | MOVE_TAG)) {     /* are heard again, and end what of them is sounding) */
             f32 k = (f32)v.tick;
-            if (k >= start + t)
-                k -= t;
             while (k >= len)
                 k -= len;
             v.tick = (uint16_t)k;
@@ -1445,6 +2051,7 @@ static void dub_finish(void)
     loop_pos = e;
     free_stop = 0.0f;
     take_len = t;
+    take_at = start >= len ? start - len : start;
     take_close();
 }
 
@@ -1452,7 +2059,7 @@ static void dub_finish(void)
 static void dub_end(int now)
 {
     f32 start, t = dub_len(&start);
-    if (!now && loop_pos < start + t) {
+    if (!now && free_first >= 0.0f && loop_pos < start + t) {
         free_stop = start + t;
         return;
     }
@@ -1467,6 +2074,7 @@ static void loop_stop(void)
         dub_end(1);
     rec_forget();
     loop_release();
+    lay_wait = 0;
     loop_state = nlev ? LOOP_IDLE : LOOP_EMPTY;
     loop_pos = 0.0f;
     layers_close();
@@ -1495,7 +2103,7 @@ static void step_release(void)
     step_nsnd = 0;
 }
 
-static void step_fire(int i, f32 len)
+static void step_fire(int i, f32 len, int own)   /* own: only the notes of the instrument in hand (LAYERS) */
 {
     int j;
     step_release();
@@ -1504,10 +2112,12 @@ static void step_fire(int i, f32 len)
             int n = st.steps[i][j] - 1, part = 0, lay = 0, vel = st.step_vel[i][j] ? st.step_vel[i][j] : 127;
             if (layers()) {
                 part = part_ok(st.step_part[i][j]) ? st.step_part[i][j] : live_part();
+                if (own && PART_INST(part) != cur_i)
+                    continue;
                 lay = layer_of(st.step_lay[i][j], part);
                 if (lay_hush(lay))
                     continue;
-                voice_on_part(n, part, 1, lay, vel);
+                voice_on_part(n, part, 3, lay, vel);    /* (3: the loop coming round does not let go of it) */
                 mout(1, n, vel);
             } else
                 route(n, 1, vel, 0);
@@ -1531,6 +2141,22 @@ static f32 step_len(int i)
     return (i & 1) ? g * (1.0f - sw) : g * (1.0f + sw);
 }
 
+static int step_has(void)                        /* is there anything in the pattern */
+{
+    int i;
+    for (i = 0; i < NSTEP; i++)
+        if (st.steps[i][0])
+            return 1;
+    return 0;
+}
+static f32 pat_ticks(void) { return (f32)(step_count() * seq_grid_ticks()); }
+static f32 step_pos(void)                        /* where the pattern is, in ticks (an odd step starts late, by the swing) */
+{
+    f32 g = (f32)seq_grid_ticks();
+    return (f32)step_at * g + (step_at & 1 ? step_len(0) - g : 0.0f) + step_acc;
+}
+static int loop_running(void) { return loop_state >= LOOP_REC; }
+
 static void step_stop(void)
 {
     step_release();
@@ -1548,17 +2174,20 @@ static void step_start_at(f32 t)
         all += step_len(i);
     i = (int)(t / all);
     t -= (f32)i * all;
-    song_cur = songp.n ? i % songp.n : 0;
+    if (!loop_running())
+        song_cur = songp.n ? i % songp.n : 0;
     for (i = 0; i < n - 1 && t >= step_len(i); i++)
         t -= step_len(i);
     step_release();
     step_playing = 1;
     step_at = i;
     step_acc = t;
-    click_at = -1;
-    arp_acc = 1e9f;
+    if (!loop_running()) {
+        click_at = -1;
+        arp_acc = 1e9f;
+    }
     if (t < step_len(i) * 0.85f)
-        step_fire(i, step_len(i) * 0.85f - t);
+        step_fire(i, step_len(i) * 0.85f - t, 0);
 }
 static void step_start(void) { step_start_at(0.0f); }
 
@@ -1571,9 +2200,21 @@ static void loop_start(void)
     click_at = -1;
     arp_acc = 1e9f;
     song_cur = 0;
+    mv_chase();
     loop_state = LOOP_PLAY;
 }
 
+/* The pattern and the loop play together (LAYERS on): each goes round in its own whole bars, so where they are in the
+ * bar is the same, and what little the pattern has strayed from the loop is made up as it goes. */
+static f32 step_stray(void)
+{
+    f32 bt = (f32)seq_bar_ticks(), d;
+    if (!step_playing || !loop_running())
+        return 0.0f;
+    d = loop_pos - step_pos();
+    d -= (f32)ifloor(d / bt + 0.5f) * bt;
+    return absf(d) < 20.0f ? d : 0.0f;         /* (SWING turned as they play moves an odd step by up to 16) */
+}
 static void step_tick(f32 dticks)
 {
     int n = step_count();
@@ -1592,29 +2233,38 @@ static void step_tick(f32 dticks)
         step_acc = at >= n ? 0.0f : step_acc - step_len(at);
         at = at + 1 >= n ? 0 : at + 1;
         if (at == 0) {
-            click_at = -1;
-            song_next();                         /* SONG: the next part, as the pattern comes round */
+            if (!loop_running()) {
+                click_at = -1;
+                song_next();                     /* SONG: the next part, as the pattern comes round */
+            }
         }
         step_at = at;
-        step_fire(at, step_len(at) * 0.85f);
+        step_fire(at, step_len(at) * 0.85f, 0);
     }
-    click_run((f32)(step_at * seq_grid_ticks()) + step_acc, click_mode() == CLICK_ON);
+    if (!loop_running() && loop_state != LOOP_ARMED)
+        click_run((f32)(step_at * seq_grid_ticks()) + step_acc, click_mode() == CLICK_ON);
 }
 
 /* with nothing playing, the metronome keeps its own bar: while a take is armed, or always if it is ON */
 static void free_tick(f32 dticks)
 {
     int cm = click_mode(), s = loop_state, run;
-    if (st.seq[0] == SEQ_STEP)
-        run = !step_playing && cm == CLICK_ON;
+    if (s == LOOP_ARMED)
+        run = cm != CLICK_OFF || beat_on();
     else
-        run = (s == LOOP_ARMED && cm != CLICK_OFF) || ((s == LOOP_EMPTY || s == LOOP_IDLE) && cm == CLICK_ON)
-              || (s == LOOP_ARMED && beat_on());
+        run = !step_playing && !loop_running() && cm == CLICK_ON;
     if (!run) {
         free_on = 0;
         return;
     }
-    if (!free_on) {
+    if (step_playing) {                          /* (armed over the pattern: its bar) */
+        f32 bt = (f32)seq_bar_ticks();
+        free_pos = step_pos();
+        free_pos -= (f32)ifloor(free_pos / bt) * bt;
+        if (!free_on)
+            click_at = (int)free_pos / 24;
+        free_on = 1;
+    } else if (!free_on) {
         free_on = 1;
         free_pos = beat_on() ? beat_bar() : 0.0f;
         click_at = -1;
@@ -1672,13 +2322,21 @@ static void step_clear_inst(int i, int inst)
         st.steps[i][k] = st.step_part[i][k] = st.step_vel[i][k] = st.step_lay[i][k] = 0;
 }
 
-/* a new chord on a step, or a rest: with LAYERS only the instrument in hand gives up its place there */
+/* a new chord on a step: with LAYERS only the instrument in hand gives up its place there */
 static void step_empty(int i)
 {
     if (layers())
         step_clear_inst(i, cur_i);
     else
         step_clear(i);
+}
+
+static void layers_tidy(void);
+static void step_blank(int i)                    /* EDIT: a rest, of the instrument in hand; the others keep theirs */
+{
+    step_empty(i);
+    if (layers())
+        layers_tidy();                           /* (a layer with no note left is gone) */
 }
 
 static void step_record(int note, int on, int vel)
@@ -1711,18 +2369,34 @@ static int phys_down;
 /* REC armed: the take starts, on the first note or on PLAY */
 static void take_go(void)
 {
+    int pat = layers() && (step_playing || step_has());
     if (loop_state != LOOP_ARMED)
         return;
     if (loop_fresh && nlev && layers()) {
         int i;                                   /* LAYERS: a take over a stopped loop joins it from the top, */
         for (i = 0; i < nlev; i++)               /* and nothing is erased (holding REC is what clears) */
             lev[i].on &= 0x7F;
-        loop_pos = 0.0f;
+        loop_pos = step_playing ? round_in(step_pos(), loop_len) : 0.0f;
         click_at = -1;
         loop_state = LOOP_DUB;
         arp_acc = 1e9f;
         song_cur = 0;
+        if (pat && !step_playing)
+            step_start_at(0.0f);
         take_fit();
+        return;
+    }
+    if (pat) {                                   /* nothing in the loop, but a pattern: the take goes over that, from where */
+        nlev = 0;                                /* it is, so it is there again the next time PLAY starts them both */
+        rec_forget();
+        loop_len = pat_ticks();
+        loop_pos = step_playing ? step_pos() : free_on ? free_pos : 0.0f;
+        click_at = free_on || step_playing ? (int)loop_pos / 24 : -1;
+        loop_state = LOOP_DUB;
+        if (!step_playing)
+            step_start_at(loop_pos);
+        take_fit();
+        loop_gen++;
         return;
     }
     if (loop_fresh) {
@@ -1984,7 +2658,32 @@ static APART void clear_layer(int lay)
 
 static int seq_running(void)
 {
-    return st.seq[0] == SEQ_STEP ? step_playing : loop_state >= LOOP_REC;
+    return step_playing || loop_running();
+}
+/* PLAY: the loop and the pattern, both from the top (LAYERS off, the one that is in hand) */
+static void seq_start(void)
+{
+    if (st.seq[0] == SEQ_STEP || (layers() && step_has()))
+        step_start();
+    if ((st.seq[0] != SEQ_STEP || layers()) && loop_state == LOOP_IDLE)
+        loop_start();
+}
+static void take_end(int now)                    /* REC pressed in a take, or the other sequencer taken in hand */
+{
+    if (free_take)
+        free_end();
+    else if (free_dub) {
+        if (free_stop > 0.0f || now)
+            dub_finish();                        /* (REC again while it records on: there and then) */
+        else
+            dub_end(0);
+    } else if (take_left > 0.0f)
+        take_close();                            /* (closed early: what it has) */
+    else {
+        loop_state = LOOP_PLAY;
+        rec_forget();
+        layers_close();
+    }
 }
 static int any_running(void) { return beat_on() || seq_running(); }
 
@@ -2179,6 +2878,26 @@ static void handle(uint32_t e)
     case EV_CUE: cue_start(a); break;
     case EV_SUSTAIN: sustain(a & 1); break;
     case EV_CLEAR_LAY: clear_layer(a); break;
+    case EV_PLACE: {                             /* a layer has moved: what of it the loop had sounding lets go, and it is */
+        int i;                                   /* back at the next bar (started over at every click, it took the voices) */
+        if (loop_state == LOOP_PLAY && a)
+            lay_wait |= 1u << ((a - 1) & (NLAYER - 1));
+        for (i = 0; i < NVOICE; i++)
+            if (voices[i].stage && voices[i].gate && voices[i].seq == 1 && voices[i].lay == a) {
+                voices[i].gate = 0;
+                voices[i].stage = 4;
+                mout(0, voices[i].note, 0);
+            }
+        break;
+    }
+    case EV_TURN:
+        mv_take(a >> 3, a & 7, (int)(e >> 16 & 127u), (int)(e >> 24 & 127u));
+        break;
+    case EV_MOVES:
+        if (a)
+            mv_clear(a, (int)(e >> 16 & 31u));
+        mv_chase();
+        break;
     case EV_TAP:                                 /* stopped, the beat starts at the tap */
         if (!any_running())
             lfo_clock = 0.0f;
@@ -2190,10 +2909,8 @@ static void handle(uint32_t e)
         loop_release();
         slot_take(eng_load_p, eng_load_n);
         eng_loaded++;
-        if (run && st.seq[0] == SEQ_STEP)
-            step_start();
-        else if (run && loop_state == LOOP_IDLE)
-            loop_start();
+        if (run)
+            seq_start();
         if ((run || beats) && !beat_empty())
             beat_start(0.0f);
         break;
@@ -2222,9 +2939,20 @@ static void handle(uint32_t e)
             voices_release_all();
         }
         break;
-    case EV_SEQ_MODE:
-        loop_stop();
-        step_stop();
+    case EV_SEQ_MODE:                            /* which of them REC is for: what plays, plays on */
+        if (layers()) {
+            if (loop_state == LOOP_ARMED)
+                loop_state = nlev ? LOOP_IDLE : LOOP_EMPTY;
+            else if (loop_state == LOOP_REC || loop_state == LOOP_DUB)
+                take_end(1);
+            if (st.seq[0] == SEQ_STEP && loop_running() && !step_playing)
+                step_start_at(loop_pos);
+            else if (st.seq[0] != SEQ_STEP && step_playing && !step_has())
+                step_stop();
+        } else {
+            loop_stop();
+            step_stop();
+        }
         step_write = 0;
         step_gesture = 0;
         layers_close();
@@ -2234,15 +2962,15 @@ static void handle(uint32_t e)
         step_cursor = c;
         step_gesture = 0;
         if (!step_playing)
-            step_fire(c, 30.0f);                 /* hear what is there */
+            step_fire(c, 30.0f, 1);              /* hear what is there */
         break;
     }
     case EV_STEP_REST:
         if (step_playing)
-            step_empty(step_at);
+            step_blank(step_at);
         else {
             int n = step_count();
-            step_empty(step_cursor);
+            step_blank(step_cursor);
             step_cursor = step_cursor + 1 >= n ? 0 : step_cursor + 1;
         }
         break;
@@ -2261,26 +2989,8 @@ static void handle(uint32_t e)
             loop_state = LOOP_ARMED;
             break;
         case LOOP_ARMED: loop_state = nlev ? LOOP_IDLE : LOOP_EMPTY; break;
-        case LOOP_REC:
-            if (free_take) {
-                free_end();
-                break;
-            }
-            loop_state = LOOP_PLAY; rec_forget(); layers_close(); break;
         case LOOP_PLAY: loop_state = LOOP_DUB; take_fit(); break;
-        default:
-            if (free_dub) {
-                if (free_stop > 0.0f)
-                    dub_finish();                /* (REC again while it records on: there and then) */
-                else
-                    dub_end(0);
-                break;
-            }
-            if (take_left > 0.0f) {
-                take_close();                    /* (closed early: what it has, repeated out all the same) */
-                break;
-            }
-            loop_state = LOOP_PLAY; rec_forget(); layers_close(); break;
+        default: take_end(0); break;
         }
         break;
 #ifdef H1_808
@@ -2290,24 +3000,16 @@ static void handle(uint32_t e)
         /* the beat goes with whatever the sequencer has: PLAY starts both, or stops both */
         if (any_running() && !(st.seq[0] != SEQ_STEP && loop_state == LOOP_ARMED && layers())) {
             beat_stop();
-            if (st.seq[0] == SEQ_STEP)
-                step_stop();
-            else if (loop_state >= LOOP_ARMED)
+            step_stop();
+            if (loop_state >= LOOP_ARMED)
                 loop_stop();
             break;
         }
         if (!beat_on() && (!beat_empty() || cur_i == INST_808))
             beat_start(0.0f);
-        if (st.seq[0] == SEQ_STEP) {
-            if (step_playing)
-                step_stop();
-            else
-                step_start();
-            break;
-        }
-        switch (loop_state) {
-        case LOOP_EMPTY: break;
-        case LOOP_IDLE: loop_start(); break;
+        switch (st.seq[0] == SEQ_STEP ? LOOP_IDLE : loop_state) {
+        case LOOP_EMPTY:
+        case LOOP_IDLE: seq_start(); break;
         case LOOP_ARMED:
             if (layers())
                 take_go();
@@ -2326,9 +3028,9 @@ static void handle(uint32_t e)
             ci_wait = (uint32_t)(CI_LOST * SR) / CTRL;
             if (!beat_empty() || cur_i == INST_808)
                 beat_start(at);
-            if (st.seq[0] == SEQ_STEP)
+            if (st.seq[0] == SEQ_STEP || (layers() && step_has()))
                 step_start_at(at);
-            else if (loop_state == LOOP_IDLE || loop_state == LOOP_PLAY) {
+            if ((st.seq[0] != SEQ_STEP || layers()) && (loop_state == LOOP_IDLE || loop_state == LOOP_PLAY)) {
                 f32 pe;
                 loop_release();
                 loop_start();
@@ -2345,9 +3047,8 @@ static void handle(uint32_t e)
             }
         } else {
             beat_stop();
-            if (st.seq[0] == SEQ_STEP)
-                step_stop();
-            else if (loop_state >= LOOP_REC)
+            step_stop();
+            if (loop_running())
                 loop_stop();
         }
         break;
@@ -2355,9 +3056,10 @@ static void handle(uint32_t e)
         if (a > 0 && a <= NINST) {               /* only what was played on one instrument */
             int i, k = 0, inst = a - 1;
             seq_release_all();
-            if (st.seq[0] == SEQ_STEP) {
+            if (st.seq[0] == SEQ_STEP || layers())
                 for (i = 0; i < NSTEP; i++)
                     step_clear_inst(i, inst);
+            if (st.seq[0] == SEQ_STEP && !layers()) {
                 layers_tidy();
                 break;
             }
@@ -2374,14 +3076,16 @@ static void handle(uint32_t e)
             layers_tidy();
             break;
         }
-        if (st.seq[0] == SEQ_STEP) {
+        if (st.seq[0] == SEQ_STEP || layers()) {
             int i;
             step_stop();
             for (i = 0; i < NSTEP; i++)
                 step_clear(i);
             step_cursor = 0;
-            layers_tidy();
-            break;
+            if (!layers()) {
+                layers_tidy();
+                break;
+            }
         }
         loop_release();
         nlev = 0;
@@ -2414,6 +3118,23 @@ void eng_seq_info(SeqInfo *si)
         si->free_bars = (int)(p / bt) + 1;
         si->loop_pos = (p - (f32)(si->free_bars - 1) * bt) / bt;
     }
+    {
+        f32 bt = (f32)seq_bar_ticks(), len = loop_len, at = loop_pos;
+        si->from = -1.0f;
+        if ((loop_state == LOOP_DUB || loop_state == LOOP_REC) && free_first >= 0.0f)
+            si->from = bar_of(free_first) / bt;
+        if (free_dub && loop_state == LOOP_DUB && at - maxf(si->from, 0.0f) * bt <= free_base) {
+            len = free_base;                     /* (over the end of the loop it is on, but no longer than it) */
+            at = round_in(at, len);
+        }
+        si->lbars = len / bt;
+        si->lat = at / bt;
+        si->pbars = pat_ticks() / bt;
+        si->pat = step_playing ? step_pos() / bt : -1.0f;
+        si->take_n = take_n;
+        si->take_at = take_n_at;
+        si->take_len = take_n_len;
+    }
     si->playing = step_playing;
     si->write = step_write;
     si->per_bar = step_per_bar();
@@ -2428,6 +3149,18 @@ void eng_seq_info(SeqInfo *si)
  * is lit where its steps hold notes, and the one being played is turned over (a lit one goes dark, a dark
  * one lights), so the place runs across the keyboard. The loop is shown the same way, in sixteenths.
  * Returns 0 when the keys are not the sequencer's (then they show what is sounding). */
+/* has step i a note of the sequence in hand: with LAYERS on each instrument has its own, and the SEQ page, the keys'
+ * lights, SELECT and EDIT are for the one in hand's (they all play; TRACKS shows them all) */
+int eng_step_own(int i)
+{
+    int j;
+    if (!layers())
+        return st.steps[i][0] != 0;
+    for (j = 0; j < NSNOTE && st.steps[i][j]; j++)
+        if (tag_inst(st.step_part[i][j]) == st.inst)
+            return 1;
+    return 0;
+}
 int eng_seq_leds(uint32_t *out, int page_open, int blink)
 {
     static const uint8_t WHITE[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
@@ -2439,7 +3172,7 @@ int eng_seq_leds(uint32_t *out, int page_open, int blink)
         n = step_count();
         per = (n + 15) / 16;
         for (i = 0; i < n; i++)
-            if (st.steps[i][0])
+            if (eng_step_own(i))
                 m |= 1u << WHITE[i / per];
         if (step_playing)
             at = imin(step_at, n - 1) / per;
@@ -2664,6 +3397,11 @@ static const Blk *part_set(int part)
 }
 
 /* The instrument's block() for a closed layer: the layer's own knobs, LFO and envelope, as it was left */
+static f32 lay_knob(int lay, int k)
+{
+    int m = mv_now[(lay - 1) & (NLAYER - 1)][k];
+    return (f32)(m ? m - 1 : st.layer[(lay - 1) & (NLAYER - 1)].knob[k]) * 0.01f;
+}
 static const Blk *lay_set(int part, int lay)
 {
     int i = PART_INST(part), k;
@@ -2677,7 +3415,11 @@ static const Blk *lay_set(int part, int lay)
             l->pan = (f32)LAY_PAN(ly) * (1.0f / (f32)PAN_MAX);
             l->es = send_echo(lay_fx(lay, i, 0));
             l->ss = send_space(lay_fx(lay, i, 1));
+            for (k = 0; k < 4; k++)
+                l->kn[k] = lay_knob(lay, k);
         }
+        for (k = 0; k < 4; k++)                  /* (a movement eased as a hand's is) */
+            l->kn[k] += (lay_knob(lay, k) - l->kn[k]) * 0.06f;
         l->at = blkno;
         mod_run(&l->m, ly->lfo, ly->env, &l->lf, &lfo_rng, 0);
         if (PIANO(i))
@@ -2685,7 +3427,7 @@ static const Blk *lay_set(int part, int lay)
     }
     l->b.algo = PART_ALGO(part);
     for (k = 0; k < 4; k++)
-        l->b.k[k] = (f32)ly->knob[k] * 0.01f;
+        l->b.k[k] = l->kn[k];
     if (l->m.kmod_k >= 0)
         l->b.k[l->m.kmod_k] = sat(l->b.k[l->m.kmod_k] + l->m.kmod);
     l->b.bend = l->m.bend;
@@ -3057,6 +3799,7 @@ static void fly_end(f32 *L, f32 *R)
     inst_out(fly.inst, fly.b, fly.fade, fly.slot, L, R);
 }
 
+static f32 owed;                                 /* ticks the sequencers have waited (lev_busy) */
 static void block(f32 *L, f32 *R)
 {
     const InstParams *ip;
@@ -3097,26 +3840,40 @@ static void block(f32 *L, f32 *R)
 
     /* the panel's events and the sequencers, after the instrument has its numbers for this block:
      * a note that starts in an instrument's very first block finds them set */
-    while (pending_i < 0 && ev_r != ev_w) {
+    n = lev_busy;                                /* (the main loop is at the loop's notes: all this in a block or two) */
+    while (!n && pending_i < 0 && ev_r != ev_w) {
         uint32_t e = evq[ev_r];
         ev_r = (ev_r + 1u) & 63u;
         handle(e);
     }
-    if (nlate && pending_i < 0)
+    if (nlate && pending_i < 0 && !n)
         late_tick(dt);
     ip = &st.ip[cur_i];                          /* (LAYERS: an event may have changed the instrument in hand) */
     live = live_part();
     dticks = clock_follow(dticks, &bpm);
-    if (pending_i < 0) {
-        if (st.seq[0] == SEQ_STEP) step_tick(dticks);
-        else loop_tick(dticks);
+    if (n)
+        owed += dticks;
+    else if (pending_i < 0) {
+        f32 stray = step_stray(), on = dticks;
+        dticks += owed;
+        owed = 0.0f;
+        if (!layers() && step_playing && loop_running()) {   /* (LAYERS turned off under them: the one in hand) */
+            if (st.seq[0] == SEQ_STEP)
+                loop_stop();
+            else
+                step_stop();
+        }
+        mv_tick(dticks);
+        loop_tick(dticks);
+        step_tick(maxf(0.0f, dticks + stray));
         beat_tick(dticks);
         free_tick(dticks);
         arp_tick(ip, dticks);
+        dticks = on;
     }
     clock_send(dticks);
     if (any_running() && !lfo_run_was)          /* LFO SYNC: from the top as the sequencer starts */
-        lfo_clock = st.seq[0] == SEQ_STEP ? (f32)(step_at * seq_grid_ticks()) + step_acc : loop_pos;
+        lfo_clock = !loop_running() ? (f32)(step_at * seq_grid_ticks()) + step_acc : loop_pos;
     else {
         f32 wrap = (f32)(72 * seq_bar_ticks());  /* (a whole number of every note length's cycles) */
         lfo_clock += dticks;
@@ -3127,7 +3884,7 @@ static void block(f32 *L, f32 *R)
     lfo_dticks = dticks;
     beat_out = fractf(lfo_clock * (1.0f / 96.0f));
     {
-        f32 bt = (f32)seq_bar_ticks(), at = st.seq[0] == SEQ_STEP ? (f32)(step_at * seq_grid_ticks()) + step_acc : loop_pos;
+        f32 bt = (f32)seq_bar_ticks(), at = !loop_running() ? (f32)(step_at * seq_grid_ticks()) + step_acc : loop_pos;
         if (beat_on() && !seq_running())
             at = beat_bar();
         bar_out = any_running() ? (at - (f32)ifloor(at / bt) * bt) * (1.0f / 96.0f) : -1.0f;
@@ -3593,6 +4350,9 @@ SMALL void eng_init(uint32_t sample_rate)
     }
     loop_state = LOOP_EMPTY;
     nlev = 0;
+    mv_any = 0;
+    for (i = 0; i < NLAYER * NMV; i++)
+        mv_hand[i / NMV][i % NMV] = mv_now[i / NMV][i % NMV] = 0;
     rec_forget();
     loop_pos = 0.0f;
     loop_held[0] = loop_held[1] = loop_held[2] = loop_held[3] = 0;
@@ -3688,17 +4448,47 @@ uint32_t eng_sounding_lo(void)
     return m;
 }
 
+void eng_post_place(int lay, int what, int v)    /* main loop (v: how far + 128, or PLACE_EVERY's every) */
+{
+    if (lay < 1 || lay > NLAYER)
+        return;
+    lev_busy = 1;
+    __asm__ volatile("" ::: "memory");
+    lay_edit(lay, what, what == PLACE_EVERY ? v & 255 : (v & 255) - 128);
+    __asm__ volatile("" ::: "memory");
+    lev_busy = 0;
+    edit_blk = blkno;
+    edited = 1;
+}
+/* a layer moved within the last second and a half: more may come, so no save yet (each is a record in the flash) */
+int eng_loop_moving(void)
+{
+    if (edited && blkno - edit_blk > (uint32_t)(SR * 1.5f) / CTRL)
+        edited = 0;
+    return edited;
+}
+
+/* main loop: the layers the pattern has notes on (bit l - 1) */
+uint32_t eng_step_layers(void)
+{
+    uint32_t m = 0;
+    int i, j;
+    for (i = 0; i < NSTEP; i++)
+        for (j = 0; j < NSNOTE && st.steps[i][j]; j++)
+            if (st.step_lay[i][j])
+                m |= 1u << ((st.step_lay[i][j] - 1) & (NLAYER - 1));
+    return m;
+}
+
 /* main loop: the newest layer of this instrument with notes in the loop (or the steps), 1..NLAYER, else 0 */
 int eng_last_layer(int inst)
 {
     int i, j, best = 0, ne = nlev;
     uint32_t used = 0;
-    if (st.seq[0] == SEQ_STEP) {
-        for (i = 0; i < NSTEP; i++)
-            for (j = 0; j < NSNOTE; j++)
-                if (st.steps[i][j] && st.step_lay[i][j])
-                    used |= 1u << ((st.step_lay[i][j] - 1) & (NLAYER - 1));
-    } else
+    (void)j;
+    if (st.seq[0] == SEQ_STEP || layers())
+        used = eng_step_layers();
+    if (st.seq[0] != SEQ_STEP || layers())
         for (i = 0; i < ne && i < NLEV; i++)
             if (lev[i].lay)
                 used |= 1u << ((lev[i].lay - 1) & (NLAYER - 1));
@@ -3713,12 +4503,13 @@ int eng_last_layer(int inst)
 int eng_seq_has(int inst)
 {
     int i, j, ne = nlev;
-    if (st.seq[0] == SEQ_STEP) {
+    if (st.seq[0] == SEQ_STEP || layers()) {
         for (i = 0; i < NSTEP; i++)
             for (j = 0; j < NSNOTE; j++)
                 if (st.steps[i][j] && tag_inst(st.step_part[i][j]) == inst)
                     return 1;
-        return 0;
+        if (!layers())
+            return 0;
     }
     for (i = 0; i < ne && i < NLEV; i++)
         if (tag_inst(lev[i].part) == inst)
@@ -3790,16 +4581,16 @@ int eng_loop_load(const uint8_t *b, uint32_t n)
             nlev = (int)k;
             d = lev_insert((uint16_t)tick);
             d->tick = (uint16_t)tick;
-            d->note = e[2] & 127u;
-            d->on = e[3] & 1u;
+            d->note = e[2] < MV_NOTE + NMV ? e[2] : 0u;
+            d->on = IS_MOVE(d) ? 0u : e[3] & 1u;
             d->part = part_ok(e[4]) ? e[4] : 0u;
             if (d->part && e[5] >= 1 && e[5] <= NLAYER && !st.layer[e[5] - 1].part) {
                 st.layer[e[5] - 1].part = d->part;  /* a layer the state lost: back, at */
                 layer_snap(&st.layer[e[5] - 1]);    /* heard, on the part's settings as they are now */
             }
             d->lay = (uint8_t)layer_of(e[5], d->part);
-            d->vel = e[6] & 127u;
-            d->rsv = 0;
+            d->vel = IS_MOVE(d) ? (uint8_t)imin(e[6], 100) : e[6] & 127u;
+            d->rsv = e[7] & COPY_TAG;
         }
         k++;
     }
@@ -3807,9 +4598,10 @@ int eng_loop_load(const uint8_t *b, uint32_t n)
     rec_forget();
     loop_len = (f32)len;
     loop_pos = 0.0f;
-    loop_state = nlev ? LOOP_IDLE : LOOP_EMPTY;
-    loop_gen++;
     layers_tidy();                               /* (layers a state kept that this loop has no note on) */
+    loop_state = nlev ? LOOP_IDLE : LOOP_EMPTY;
+    mv_chase();
+    loop_gen++;
     return 0;
 }
 
@@ -3830,24 +4622,16 @@ int eng_loop_quiet(void)
 /* main loop: the layers notes are on (in the loop or the steps, whichever is showing) */
 int eng_layer_count(void)
 {
-    uint8_t used[NLAYER];
-    uint32_t mask = 0;
-    int i, j, n = 0, ne = nlev;
-    for (i = 0; i < NLAYER; i++)
-        used[i] = 0;
-    if (st.seq[0] == SEQ_STEP) {
-        for (i = 0; i < NSTEP; i++)
-            for (j = 0; j < NSNOTE; j++)
-                if (st.steps[i][j] && st.step_lay[i][j] && st.step_lay[i][j] <= NLAYER)
-                    used[st.step_lay[i][j] - 1] = 1;
-    } else
+    uint32_t mask = 0, m;
+    int i, n = 0, ne = nlev;
+    if (st.seq[0] == SEQ_STEP || layers())
+        mask = eng_step_layers();
+    if (st.seq[0] != SEQ_STEP || layers())
         for (i = 0; i < ne && i < NLEV; i++)
             if (lev[i].lay && lev[i].lay <= NLAYER)
-                used[lev[i].lay - 1] = 1;
-    for (i = 0; i < NLAYER; i++) {
-        n += used[i];
-        mask |= (uint32_t)used[i] << i;
-    }
+                mask |= 1u << (lev[i].lay - 1);
+    for (m = mask; m; m &= m - 1u)
+        n++;
     lay_used = mask;                             /* (the stems: only a layer with notes takes one) */
     return n;
 }

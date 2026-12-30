@@ -178,6 +178,8 @@ SMALL static void song_tidy(void)
         Layer *l = &st.layer[i];
         if (lay_send[i][0] > 101) lay_send[i][0] = 0;
         if (lay_send[i][1] > 101) lay_send[i][1] = 0;
+        lay_place.l[i].at &= 127u;
+        lay_place.l[i].nudge = (int8_t)iclamp(lay_place.l[i].nudge, -NUDGE_MAX, NUDGE_MAX);
         if (!part_ok(l->part)) {
             uint8_t *p = (uint8_t *)l;
             for (n = 0; n < sizeof *l; n++)
@@ -196,6 +198,7 @@ SMALL static void song_tidy(void)
                 l->lfo[j] = (uint8_t)iclamp(l->lfo[j], page_param(PG_LFO, j)->min, page_param(PG_LFO, j)->max);
         }
     }
+    if (lay_place.bars > BARS_FREE + 1) lay_place.bars = 0;
     songp.on &= 1;                               /* SONG's parts */
     if (songp.n > NSONG) songp.n = 0;
     if (!songp.n) songp.on = 0;
@@ -310,6 +313,7 @@ static uint32_t loop_saved_gen, loop_given_gen;
 #define SONG_MAGIC 0x33533148u                   /* "H1S3", and its last digit up by what is in it: as LOOP_VERSION, another
                                                   * when what it says means something else */
 #define SONG_BEATS 1u                            /* "4": the 808's beats, the last part */
+#define SONG_PLACE 4u                            /* and four more: where each layer is, after its ECHO and SPACE */
 #define SONG_SENDS 2u                            /* "5", and "6" with the beats: each layer's ECHO and SPACE, before them */
 static const struct { uint8_t *p; uint16_t n; } song_parts[] = {
     {st.seq, sizeof st.seq}, {&st.steps[0][0], sizeof st.steps}, {&st.step_part[0][0], sizeof st.step_part},
@@ -318,13 +322,14 @@ static const struct { uint8_t *p; uint16_t n; } song_parts[] = {
     {(uint8_t *)&songp, sizeof songp},           /* SONG's parts */
     {(uint8_t *)lay_len, sizeof lay_len},
     {&lay_send[0][0], sizeof lay_send},
+    {(uint8_t *)&lay_place, sizeof lay_place},
 #ifdef H1_808
     {(uint8_t *)&beat, sizeof beat},
 #endif
 };
 #define SONG_N (4u + sizeof st.seq + 4u * sizeof st.steps + sizeof st.layer + sizeof songp + sizeof lay_len)
 #define BEATS_N 1412u                            /* the beats: h1 without the 808 steps over them */
-typedef char song_is_h1s[SONG_N + sizeof lay_send + H1_BEAT_N == H1_SONG_MAX && sizeof songp == 36u ? 1 : -1];
+typedef char song_is_h1s[SONG_N + sizeof lay_send + sizeof lay_place + H1_BEAT_N == H1_SONG_MAX && sizeof songp == 36u ? 1 : -1];
 
 static uint32_t song_size(const uint8_t *b, uint32_t at, uint32_t size, uint32_t *has)   /* the song's record at b + at: its size, 0 none */
 {
@@ -333,10 +338,10 @@ static uint32_t song_size(const uint8_t *b, uint32_t at, uint32_t size, uint32_t
     if (size < at + SONG_N)
         return 0;
     m = (uint32_t)b[at] | (uint32_t)b[at + 1] << 8 | (uint32_t)b[at + 2] << 16 | (uint32_t)b[at + 3] << 24;
-    m = (m - SONG_MAGIC) >> 24 | (m - SONG_MAGIC) << 8;      /* (the digit, 0 to 3) */
-    if (m > (SONG_BEATS | SONG_SENDS))
+    m = (m - SONG_MAGIC) >> 24 | (m - SONG_MAGIC) << 8;      /* (the digit, 0 to 7) */
+    if (m > (SONG_BEATS | SONG_SENDS | SONG_PLACE))
         return 0;
-    n = SONG_N + (m & SONG_SENDS ? sizeof lay_send : 0u) + (m & SONG_BEATS ? BEATS_N : 0u);
+    n = SONG_N + (m & SONG_SENDS ? sizeof lay_send : 0u) + (m & SONG_PLACE ? sizeof lay_place : 0u) + (m & SONG_BEATS ? BEATS_N : 0u);
     *has = m;
     return size >= at + n ? n : 0;
 }
@@ -364,7 +369,7 @@ static uint32_t song_now(void) { return beat_settled() ? song_hash() : parts_has
 SMALL const void *h1_song(uint32_t *size)
 {
     static uint8_t b[H1_SONG_MAX];
-    uint32_t i, at = 4, none = (uint32_t)beat_as_new(), m = SONG_MAGIC + ((SONG_SENDS | (none ? 0u : SONG_BEATS)) << 24);   /* (no beats: left out) */
+    uint32_t i, at = 4, none = (uint32_t)beat_as_new(), m = SONG_MAGIC + ((SONG_SENDS | SONG_PLACE | (none ? 0u : SONG_BEATS)) << 24);   /* (no beats: left out) */
     b[0] = (uint8_t)m; b[1] = (uint8_t)(m >> 8); b[2] = (uint8_t)(m >> 16); b[3] = (uint8_t)(m >> 24);
     for (i = 0; i < (none ? NBASE : NPART); at += song_parts[i].n, i++)
         bytes(b + at, song_parts[i].p, song_parts[i].n);
@@ -414,11 +419,12 @@ SMALL int h1_loop_load(const void *blob, uint32_t size)
     songp.on = songp.n = 0;
     songp.known = 0;
     for (i = 0; i < NLAYER; i++)
-        lay_len[i] = lay_send[i][0] = lay_send[i][1] = 0;
+        lay_zero(i);
+    lay_place.bars = 0;
     beat_reset();
     if (sn) {
         for (at += 4u, i = 0; i < (has & SONG_BEATS ? NPART : NBASE); i++)
-            if (i != NBASE - 1u || (has & SONG_SENDS)) {         /* (the sends are the last before the beats) */
+            if ((i != NBASE - 2u || (has & SONG_SENDS)) && (i != NBASE - 1u || (has & SONG_PLACE))) {   /* (the last two before the beats) */
                 bytes(song_parts[i].p, b + at, song_parts[i].n);
                 at += song_parts[i].n;
             }
@@ -462,7 +468,8 @@ SMALL void slot_take(const void *blob, uint32_t size)
         songp.known = 0;
         beat_reset();
         for (at = 0; at < NLAYER; at++)
-            lay_len[at] = lay_send[at][0] = lay_send[at][1] = 0;
+            lay_zero((int)at);
+        lay_place.bars = 0;
         song_saved = ~song_hash();               /* (the ring keeps the empty loop through a power-off) */
         return;
     }
@@ -478,6 +485,6 @@ SMALL void slot_take(const void *blob, uint32_t size)
 uint32_t h1_loop_gen(void) { return eng_loop_gen(); }
 int h1_loop_room(void) { return (NLEV - eng_loop_used()) / 2; }
 int h1_loop_quiet(void) { return eng_loop_quiet(); }
-int h1_loop_dirty(void) { return (eng_loop_gen() != loop_saved_gen || song_now() != song_saved) && !eng_loop_taking(); }
+int h1_loop_dirty(void) { return (eng_loop_gen() != loop_saved_gen || song_now() != song_saved) && !eng_loop_taking() && !eng_loop_moving(); }
 void h1_loop_saved(void) { loop_saved_gen = loop_given_gen; song_saved = song_given; }
 void h1_midi_out(void (*fn)(uint8_t status, uint8_t d1, uint8_t d2)) { eng_midi_fn = fn; }

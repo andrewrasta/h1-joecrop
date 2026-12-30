@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.7.0
+
+Identity `FM-1_483000700`. It installs over 0.6.0.
+
+**MOVES: knobs are recorded** (LAYERS on). Turn a sound knob while a take records and it plays back with the layer. In the
+mixer, a layer's key and KNOB 1 record a fade of its volume, with no new layer. TRACKS draws them, and KNOB 4 there turns a layer's off.
+- The MOVES screen, SELECT past TRACKS: a layer's four knobs and its volume along the loop. Tap a white key for the layer, pick a
+  line with KNOB 1, and EDIT twice clears it.
+- Fixed: EDIT with PLAY held (SONG on and off) no longer brings up the instrument's volume ring over the view.
+
+**TRACKS** (hold PLAY, then turn SELECT): where each layer is in the loop, a row each.
+- Hold a layer's white key: KNOB 1 START is its first bar, KNOB 2 NUDGE moves it by sixteenths, KNOB 3 PLAYS is ONCE, EVERY so
+  many bars or REPEAT.
+- SELECT no longer turns a held layer's volume in the mixer: KNOB 1 does.
+
+**A take stays where it was played.** A take shorter than the loop plays once a loop, in the bars it was played in, and
+no longer repeats over all of it. PLAYS has it repeat. Loops saved before this play as they did.
+- A strip along the bottom shows the bars a take over the loop fills as it records, and then where it went.
+- Fixed: a 3-bar take over 8 bars was cut to 2, its third bar put on top of its first.
+- Fixed: with BARS set, a take was counted from REC, so REC pressed early lost its end. It counts from the first note's bar.
+
+**Less crackle after a take.** Saving the loop held the sound up, 256 bytes a frame, which with many voices playing
+could be heard, with the buttons flickering. With the sound busy it is now saved in small pieces over a few seconds, and a take with nothing in
+it is not saved at all.
+- Fixed: a take begun before the loop had come round after the one before it, and played on past its end, could leave notes on.
+
+**Each instrument has its own step sequence** with LAYERS on: the SEQ page, the keys' lights and SELECT's preview show only the one of the
+instrument in hand, which is the one keys and EDIT change. They used to show every instrument's notes together.
+
+**The step pattern and the loop play together** with LAYERS on, and stay in time. Going between LOOP and STEP stops neither,
+PLAY starts and stops both, and each has its own BARS. The first loop take over a pattern is as long as the pattern.
+
 ## 0.6.0
 
 Identity `FM-1_483000600`. The first release of the joecrop fork, from github.com/joecrop/h1, on its own

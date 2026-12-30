@@ -121,7 +121,7 @@ int main(void)
     CHECK(h1_loop_load(blob, n + ns) == 0, "the record loads");
     CHECK(songp.on && songp.n == 2 && songp.mask[1] == 3 && songp.known == 3, "with its parts");
     CHECK(!memcmp(lay_len, len, sizeof len), "and its layers' lengths");
-    sp = n + ns - (uint32_t)sizeof lay_send - (uint32_t)sizeof lay_len - (uint32_t)sizeof songp;
+    sp = n + ns - (uint32_t)sizeof lay_place - (uint32_t)sizeof lay_send - (uint32_t)sizeof lay_len - (uint32_t)sizeof songp;
     old[n] = 'H'; old[n + 1] = '1'; old[n + 2] = 'S'; old[n + 3] = 'G';
     h1_loop_load(old, n + ns);
     CHECK(!songp.on && songp.n == 0 && songp.known == 0, "a song of another version is none");
@@ -135,6 +135,7 @@ int main(void)
 
     /* ---- a part as long as its longest layer; made shorter mid-pass, the loop keeps its place ---- */
     lay_len[0] = (uint16_t)(len[0] / 2);
+    lay_place.l[0].every = 0;                    /* (over and over) */
     songp.mask[0] = 1;
     songp.mask[1] = 3;
     tap(H1_BTN_PLAY);

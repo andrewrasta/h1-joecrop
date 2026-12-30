@@ -143,11 +143,11 @@ lights show that bar. FREE over a loop (`free_dub`, from `take_fit`; not with SO
 comes round): the take's events are tagged as a short take's are, and as the take reaches the loop's end the
 loop is not wrapped but made longer by its old length (`free_base`), the untagged events of its last stretch
 copied on (`dub_extend`). REC (`dub_end`, `dub_len`) measures the take from the bar of its first note
-(`free_first`, an eighth early counting as the next bar) and takes the nearest of the loop's whole-bar divisors
-and its multiples. Short of that end, `free_stop` holds it until then; at it (`dub_finish`) the repeats past
-the new length are dropped, the take's events after its end go back by its length and any past the loop's by
-the loop's, everything is sorted again (`lev_sort`, a shell sort with a note-off ahead of a note-on of its tick),
-and `take_close` repeats the take out over the loop as a short BARS take's. The loop recorder stores timed events (eight bytes each: tick, note, on, part, layer,
+(`free_first`, an eighth early counting as the next bar) in whole bars, whatever the loop's; the loop stays its length,
+or as many times it as the take needs. Short of that end, `free_stop` holds it until then; at it (`dub_finish`) the repeats past
+the loop's new length are dropped, the take's events past it go round by it, everything is sorted again (`lev_sort`, a shell sort with a note-off ahead of a note-on of its tick),
+and `take_close` notes where the take is (`lay_put`). A short BARS take is closed the same way, by `take_left`, which
+starts at its first note (`TAKE_WAIT` until then). The loop recorder stores timed events (eight bytes each: tick, note, on, part, layer,
 velocity) in RAM, 2,048 of them (`NLEV`), kept in order of tick so that each audio block finds the ones it
 plays by halving (reading them all every block would cost more than the loop's sound). A note-on goes in
 only with room kept for its note-off, and a note the full loop turns away moves `eng_loop_full`, which the
@@ -155,7 +155,8 @@ UI shows as LOOP FULL. The saved loop is the header and those events as they lie
 little-endian, no copy), and the device keeps them in a ring of its own in the data area (app.c `ring_step`,
 0xC8000..0xDBFFF: four slots of five sectors, `h1_loop` / `h1_loop_load`). A store save would erase
 first, and an erase stalls the sound for about 50 ms, so a save is a record written into erased space,
-a 256-byte page a frame, with a header page (magic `H1LR`, sequence, length, CRC-32) written last. That
+a 256-byte page a frame (every write stops the render while the flash programs, so with the render busy the pieces
+are smaller, further apart and begun just after a block: `ring_piece`), with a header page (magic `H1LR`, sequence, length, CRC-32) written last. That
 happens as soon as no take is going in, while the loop plays (#39). A slot takes records one after
 another, page-aligned, so a loop that never stops has room for many saves, not one a slot (0.3.0's first
 builds lost the fourth take that way). The newest record whose header reads right is the loop. A save
@@ -215,11 +216,29 @@ counts the layers as they are made, for holding REC (`eng_last_layer`: the newes
 with notes in the loop, or the steps). It is not saved; after a load the higher slot counts as the newer.
 
 A layer's length (`lay_len`, ticks) is its take's, set as it closes (`layers_close`): a short BARS or FREE take's
-`take_len`, else the loop's. A short take's notes are copied out over the whole loop (`take_close`), so with SONG
-on a part plays the loop from the top for the longest length among the layers it lets be heard (`part_end`) and
-the shorter ones repeat inside it; a layer with no length, or one as long as the loop, makes it the whole loop.
+`take_len`, else the loop's. `lay_place` says where that is: its first bar, its nudge, and how often it comes round
+(`every`: `LAY_ONCE`, so many bars, or 0, as often as it is long, which is all a layer from before 0.7.0 did). A layer's repeats are events of the loop like any
+other, with `COPY_TAG` in `rsv` (saved with them), so playing costs nothing more; `lay_edit` (`eng_post_place`, from the TRACKS page, in the main loop: the sequencers wait for it, `lev_busy`) takes them
+off, moves what was played and makes them again. With SONG
+on a part plays the loop from the top for the longest period among the layers it lets be heard (`part_end`, `lay_period`) and
+the shorter ones repeat inside it; a layer with no length, or one heard once a loop, makes it the whole loop.
 Recording over the song (`LOOP_DUB`) runs the whole loop. A short take given up leaves its layers the loop's
 length (its notes stay once), and a loop made longer gives the layers with no length the old one (`lay_len_keep`).
+The places are saved last before the beats (`SONG_PLACE`).
+
+**MOVES** (a knob turned in a take) are events of the loop too: `note` is `MV_NOTE` (0x80) and a lane (0..3 the sound knobs,
+`MV_VOL` the layer's volume), `vel` the value, never a note-on, so an older firmware reads them as the ends of notes that never
+began. `mv_take` puts them in as `EV_TURN` comes, `mv_close` settles them as the take ends, `loop_play_range` hands them to
+`mv_now`, which `lay_set` and `lay_gain` read. A lane with a step outside its layer's own length is the whole loop's (`mv_whole`):
+`lay_edit` moves it with the layer but does not repeat it. A layer's MOVES switch is a bit of `lay_place.rsv`.
+`eng_moves_clear` (the MOVES screen, `draw_moves`) takes whole lanes out in the audio code, not while a take records; a fade's first value goes back into the layer's level.
+
+With LAYERS on the step pattern and the loop run together: `block` runs `loop_tick`, then `step_tick`, which makes up what little
+the pattern has strayed from the loop in its bar (`step_stray`), and leaves the clicks and SONG to the loop. The pattern's voices are
+`seq` 3, the loop's 1, so the loop coming round lets go of its own only. A first take over a pattern is an overdub of an empty loop
+as long as the pattern (`take_go`), and one over a loop that does not come out even with the pattern has the loop repeated out until it does
+(`pat_fit`). `st.seq[1]` is the BARS of the sequencer in hand, `lay_place.bars` the other's.
+
 The lengths are saved after SONG's parts in the song record, whose magic is `H1SL` since; an `H1SG` record has
 none, and its layers are the whole loop's.
 
