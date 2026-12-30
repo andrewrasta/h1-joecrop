@@ -79,6 +79,11 @@ below because the route differs:
 - [ ] LAYERS, the first take still recording: hold REC. Everything stops, PLAY and REC go dark, no
       REC dot, the line along the bottom gone.
 - [ ] Step: hold SEQ, REC, enter notes and a rest, PLAY. The white keys show the steps.
+- [ ] LAYERS, a loop playing: REC, turn a sound knob slowly, REC. It plays back every time round, with no crackle.
+- [ ] REC, hold PLAY and a layer's key, KNOB 1 down, REC: the fade plays back smoothly and no layer was added.
+- [ ] PLAY held, SELECT right twice: MOVES. Tap the layer's key, pick a line with KNOB 1, EDIT twice: that line goes and
+      the notes play on. Power off and on: what was left is still there.
+- [ ] TRACKS: move a layer away and back into the bar that is playing. No popping.
 - [ ] LAYERS: SEQ and REC together says LAYERS ON. Record a loop, turn PRESETS, play over it and
       record again: both instruments play. Turn ALGORITHM: the recorded part does not change.
       Hold REC clears only the instrument in hand; held three seconds, everything. The same in

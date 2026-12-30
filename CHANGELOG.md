@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**MOVES: knobs are recorded** (LAYERS on). Turn a sound knob while a take records and it plays back with the layer. In the
+mixer, a layer's key and KNOB 1 record a fade of its volume, with no new layer. TRACKS draws them, and KNOB 4 there turns a layer's off.
+- The MOVES screen, SELECT past TRACKS: a layer's four knobs and its volume along the loop. Tap a white key for the layer, pick a
+  line with KNOB 1, and EDIT twice clears it.
+- Fixed: EDIT with PLAY held (SONG on and off) no longer brings up the instrument's volume ring over the view.
+
 **TRACKS** (hold PLAY, then turn SELECT): where each layer is in the loop, a row each.
 - Hold a layer's white key: KNOB 1 START is its first bar, KNOB 2 NUDGE moves it by sixteenths, KNOB 3 PLAYS is ONCE, EVERY so
   many bars or REPEAT.

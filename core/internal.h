@@ -141,6 +141,17 @@ uint32_t eng_step_layers(void);
 int eng_step_own(int i);
 void eng_post_place(int lay, int what, int v);
 int eng_loop_moving(void);
+/* MOVES: a knob turned in a take is kept with the layer, an event a step of it (synth.c, "movements"). A lane is one of
+ * the four sound knobs, or the layer's volume. */
+#define MV_VOL 4
+#define NMV 5
+#define MOVES_OFF(i) (lay_place.rsv[(i) >> 3] >> ((i) & 7) & 1u)     /* (a layer's own switch; saved, 0: on) */
+extern uint8_t mv_now[NLAYER][NMV];              /* where each stands, 0..100 and 1 up; 0: no movement, as the layer is set */
+void eng_post_turn(int lay, int lane, int v, int was);
+void eng_moves_clear(int lay, int lanes);        /* those lanes' movement goes (a bit each); its volume stays where it began */
+int eng_moves(int lay);                          /* main loop: its lanes with movement, a bit each */
+int eng_move_next(int i, int lay, int lane, int *tick, int *v, int *fresh);   /* its next step from event i on: the event after it, 0 none */
+int eng_move_hand(int *lay, int *lane);          /* a take has movement in it: the last knob turned */
 extern uint16_t lay_len[NLAYER];   /* each layer's take, in ticks; 0 the whole loop's (a record from before them) */
 
 typedef struct H1State {
@@ -325,6 +336,10 @@ enum { EV_NOTE_ON = 1, EV_NOTE_OFF, EV_PANIC, EV_INST, EV_UNLATCH, EV_REC, EV_PL
        EV_CHORD,                 /* a chord's note: bit 7 one after its first, 16..22 velocity, 24..31 when, in 2 ms */
        EV_PLACE,                 /* a layer has been moved or repeated: a = 1..NLAYER */
        EV_DRUM,                  /* a drum of the 808 struck by hand: a = which, bit 7 hard */
+       EV_TURN,                  /* a knob turned as a take goes on: a = its lane | layer << 3 (0: the instrument in hand),
+                                  * bits 16..22 where it is, 24..30 where it was */
+       EV_MOVES,                 /* a layer's MOVES switched: what its movements stand at, again; with a = the layer,
+                                  * bits 16..20: these lanes' movement cleared */
        EV_TAP };                 /* a tap of tap tempo (EDIT held, the first key) */
 extern const void *volatile eng_load_p;
 extern volatile uint32_t eng_load_n;

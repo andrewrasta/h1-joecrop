@@ -226,6 +226,13 @@ Recording over the song (`LOOP_DUB`) runs the whole loop. A short take given up 
 length (its notes stay once), and a loop made longer gives the layers with no length the old one (`lay_len_keep`).
 The places are saved last before the beats (`SONG_PLACE`).
 
+**MOVES** (a knob turned in a take) are events of the loop too: `note` is `MV_NOTE` (0x80) and a lane (0..3 the sound knobs,
+`MV_VOL` the layer's volume), `vel` the value, never a note-on, so an older firmware reads them as the ends of notes that never
+began. `mv_take` puts them in as `EV_TURN` comes, `mv_close` settles them as the take ends, `loop_play_range` hands them to
+`mv_now`, which `lay_set` and `lay_gain` read. A lane with a step outside its layer's own length is the whole loop's (`mv_whole`):
+`lay_edit` moves it with the layer but does not repeat it. A layer's MOVES switch is a bit of `lay_place.rsv`.
+`eng_moves_clear` (the MOVES screen, `draw_moves`) takes whole lanes out in the audio code, not while a take records; a fade's first value goes back into the layer's level.
+
 With LAYERS on the step pattern and the loop run together: `block` runs `loop_tick`, then `step_tick`, which makes up what little
 the pattern has strayed from the loop in its bar (`step_stray`), and leaves the clicks and SONG to the loop. The pattern's voices are
 `seq` 3, the loop's 1, so the loop coming round lets go of its own only. A first take over a pattern is an overdub of an empty loop

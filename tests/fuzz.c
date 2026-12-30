@@ -441,6 +441,26 @@ static void part_panel(int steps)
                     die("a loop it saved itself was refused", (int)na, 0, 0, 0);
                 p = h1_loop(&nb);
                 memcpy(b, p, nb);
+                {                                            /* (but a movement whose layer has no note in the */
+                    uint32_t q, m = 12, w = 12, has = 0;     /* loop, or none yet: that may go as it loads) */
+                    for (q = 12; q + 8 <= na; q += 8)
+                        if (!(a[1 + q + 2] & 128u) && a[1 + q + 5])
+                            has |= 1u << (a[1 + q + 5] - 1);
+                    for (q = 12; q + 8 <= na; q += 8) {
+                        const uint8_t *e = a + 1 + q;
+                        if (m + 8 <= nb && !memcmp(e, b + m, 8))
+                            m += 8;
+                        else if ((e[2] & 128u) && (!e[5] || !(has >> (e[5] - 1) & 1u)))
+                            continue;
+                        memmove(a + 1 + w, e, 8);
+                        w += 8;
+                    }
+                    if (w != na) {
+                        na = w;
+                        a[1 + 6] = (uint8_t)((na - 12) / 8);
+                        a[1 + 7] = (uint8_t)((na - 12) / 8 >> 8);
+                    }
+                }
                 if (nb != na || memcmp(a + 1, b, na)) {
                     uint32_t q;
                     for (q = 0; q < na; q++)
