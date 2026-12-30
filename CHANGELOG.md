@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
+
+Identity `FM-1_483000900`. It installs over 0.8.0.
 
 **Progressions that play themselves.** On the chords' screen KNOB 3 is now PROG, and KNOB 4, SET, only says which seven chords.
 - Off FREE, one tap of a white key starts it, and it goes on by a chord a bar: OWN (the set's own order), or one of seventeen,
