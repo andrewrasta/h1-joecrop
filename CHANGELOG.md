@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
+
+Identity `FM-1_483000800`. It installs over 0.7.1.
 
 **B-SIDE, the sixteenth instrument:** a key is a whole chord, and drums and a bass follow it, on two record players.
 - The algorithms are its thirteen styles: LO-FI, SOUL, BOSSA, DISCO, REGGAE, FUNK, ROCK, JAZZ, POP, HOUSE, TRAP, REGGAETON and

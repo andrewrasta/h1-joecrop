@@ -31,7 +31,7 @@ FPS = 30
 def instruments():
     """The instrument names, in PRESETS order, read from the core."""
     core = os.path.join(ROOT, "core")
-    table = re.sub(r"#ifdef H1_808.*?#endif", "", open(os.path.join(core, "synth.c")).read(), flags=re.S)
+    table = re.sub(r"#ifdef H1_808.*?(?:#else(.*?))?#endif", lambda m: m.group(1) or "", open(os.path.join(core, "synth.c")).read(), flags=re.S)
     order = re.search(r"insts\[NINST\]\s*=\s*\{([^}]*)\}", table).group(1)
     names = []
     for sym in re.findall(r"&(\w+)", order):

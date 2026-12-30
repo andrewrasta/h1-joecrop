@@ -56,7 +56,7 @@ below because the route differs:
 - [ ] PRESETS goes through all sixteen instruments. Each one draws, animates smoothly and
       sounds. Note any that stutter (KOI, URCHIN and BONK send the most pixels).
 - [ ] B-SIDE: a chord starts the records, on every style; no crackle with BUSY at 100, a chord held and another instrument played
-      over it. OCT- and OCT+ stop a record each, PLAY both, and nothing hangs. A loop of four chords under another
+      over it. DRUMS and BASS at 0 stop a record each, PLAY both, and nothing hangs. A chord let go of rings on under the fill of the eighth bar. A loop of four chords under another
       instrument: the bass is on the right root every time round, in the bar.
 - [ ] No crackle or dropouts with eight notes held on the heavy instruments (TWANG, BARD, KOI),
       with ECHO and SPACE turned up.
