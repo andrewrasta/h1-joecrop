@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
+
+Identity `FM-1_483000700`. It installs over 0.6.0.
 
 **MOVES: knobs are recorded** (LAYERS on). Turn a sound knob while a take records and it plays back with the layer. In the
 mixer, a layer's key and KNOB 1 record a fade of its volume, with no new layer. TRACKS draws them, and KNOB 4 there turns a layer's off.
