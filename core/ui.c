@@ -98,14 +98,16 @@ SMALL const ParamDef *page_param(int pg, int i)
 {
     if (pg == PG_SEQ && i == 3 && st.seq[0] == SEQ_STEP)
         return &P_GRID;
-    if (pg == PG_LFO && i == 1 && st.ip[st.inst].lfo[1] >= LFO_SYNC)
-        return st.ip[st.inst].lfo[1] >= LFO_KEY ? &P_LKEY : &P_LDIV;
+    if (pg == PG_LFO && i == 1 && st.ip[sound_inst()].lfo[1] >= LFO_SYNC)
+        return st.ip[sound_inst()].lfo[1] >= LFO_KEY ? &P_LKEY : &P_LDIV;
     return &pages[pg].p[i];
 }
 
+int page_own;
+int sound_inst(void) { return st.inst == I_BAND && !page_own ? band_keys(0) : st.inst; }
 SMALL uint8_t *page_value(int pg, int i)
 {
-    InstParams *ip = &st.ip[st.inst];
+    InstParams *ip = &st.ip[pg == PG_ARP ? st.inst : sound_inst()];
     switch (pg) {
     case PG_ARP: return &ip->arp[i];
     case PG_LFO: return &ip->lfo[i];
@@ -209,14 +211,14 @@ SMALL static void mark_dirty(void)
 }
 
 /* ---- little text helpers ---------------------------------------------------------------- */
-SMALL static char *put_s(char *d, const char *s)
+SMALL char *put_s(char *d, const char *s)
 {
     while (*s)
         *d++ = *s++;
     *d = 0;
     return d;
 }
-SMALL static char *put_i(char *d, int v)
+SMALL char *put_i(char *d, int v)
 {
     char b[8];
     int n = 0;
@@ -338,6 +340,8 @@ SMALL static APART void set_instrument(int i)
     mark_dirty();
 }
 
+static int band_view(void) { return page == PG_HOME && st.inst == I_BAND && !chords_view(); }
+
 SMALL static APART void open_page(int pg)
 {
     int i;
@@ -435,7 +439,7 @@ static int lay_vol(int k, int heard)
 
 SMALL static int seq_running(void)
 {
-    if (beat_on())
+    if (beat_on() || band_running())
         return 1;
     if (seq.playing)
         return 1;
@@ -606,7 +610,7 @@ static int slot_hand(void) { return slot_used && (btn_held & (1u << H1_BTN_SAVE 
 static int slot_btn(void) { return btn_held >> H1_BTN_SAVE & 1u ? H1_BTN_SAVE : H1_BTN_SEL; }
 static int slot_view(void) { return slot_hand() && btn_fired[slot_btn()]; }
 static int slot_clearing(void) { return slot_btn() == H1_BTN_SAVE && (btn_held >> H1_BTN_REC & 1u); }
-static int slot_stopped(void) { return !beat_on() && !seq.playing && seq.loop_state < LOOP_REC; }
+static int slot_stopped(void) { return !beat_on() && !band_running() && !seq.playing && seq.loop_state < LOOP_REC; }
 SMALL static void slot_read(int i)
 {
     uint32_t n = 0;
@@ -1021,7 +1025,7 @@ SMALL static APART void mix_turn(int i, int v)
         if (k >= 0)
             lay_send[k][i == 2] = (uint8_t)(v + 1);
         else
-            st.ip[st.inst].fx[i == 2 ? 2 : 0] = (uint8_t)v;
+            st.ip[sound_inst()].fx[i == 2 ? 2 : 0] = (uint8_t)v;
     } else if (!i) {
         if (k >= 0 && taking()) {                /* (a movement of the layer's, over what it is set to) */
             int was, max;
@@ -1797,7 +1801,7 @@ SMALL void h1_toast(const char *text)
 static f32 ratio(f32 a, f32 b) { return a > b ? a / b : b / a; }
 SMALL static APART void lfo_sync_flip(void)
 {
-    uint8_t *r = &st.ip[st.inst].lfo[1];
+    uint8_t *r = &st.ip[sound_inst()].lfo[1];
     f32 tick_hz = (f32)st.glo[0] * (96.0f / 60.0f), hz, best = 1e9f;
     int i, pick = 0;
     if (*r >= LFO_KEY)
@@ -1896,8 +1900,11 @@ SMALL static APART void holds(void)
     }
     if ((btn_held & (1u << H1_BTN_ARP)) && !btn_fired[H1_BTN_ARP] && now - btn_ms[H1_BTN_ARP] > 550u) {
         btn_fired[H1_BTN_ARP] = 1;
-        chords_toggle();
-        if (chords_on() && !chords_live()) {
+        if (st.inst != I_BAND)
+            chords_toggle();
+        if (st.inst == I_BAND)
+            toast("ALWAYS CHORDS", 0, 0, 0, -1);
+        else if (chords_on() && !chords_live()) {
             chords_toggle();                     /* (a kit's keys are its drums) */
             toast("DRUMS: NO CHORDS", 0, 0, 0, -1);
         } else {
@@ -1916,7 +1923,7 @@ SMALL static APART void holds(void)
             beat_sounds(beat_hand());
         for (i = 0; i < 4; i++)
             knob_touch[i] = 0.0f;                /* (the strip shows where they went) */
-        toast(beat_live() ? beat_drum() : insts[st.inst]->algo[st.ip[st.inst].algo], 0, 0, " RESET", -1);
+        toast(beat_live() ? beat_drum() : algo_name(st.inst, st.ip[st.inst].algo), 0, 0, " RESET", -1);
         mark_dirty();
     }
     if ((btn_held & (1u << H1_BTN_ENV)) && btn_fired[H1_BTN_ENV] == 1 && now - btn_ms[H1_BTN_ENV] > HOLD_RESET_INST) {
@@ -2004,7 +2011,8 @@ SMALL static void set_algo(int a)
     ip->algo = (uint8_t)a;
     vis.algo = a;
     vis.algo_t = 0.0f;
-    toast(insts[st.inst]->algo[a], 0, 0, 0, a);
+    if (!band_view())                            /* (its picture says it) */
+        toast(algo_name(st.inst, a), 0, 0, 0, a);
     mark_dirty();
 }
 
@@ -2131,7 +2139,9 @@ SMALL void h1_encoder(int enc, int d)
             int x, max;
             over_knob(i, &x, &max, &t);
             set_chord(i, x + (max < 50 ? d : accel(enc, d)));
-        } else if (page == PG_HOME)
+        } else if (page == PG_HOME && st.inst == I_BAND && i == 2)     /* (BAND's KEYS: a click is an instrument, round and round) */
+            set_knob(i, (((imin(KNOBS_NOW(I_BAND)[2] * 12 / 100, 11) + d) % 12 + 12) % 12 * 100 + 11) / 12);
+        else if (page == PG_HOME)
             set_knob(i, KNOBS_NOW(st.inst)[i] + accel(enc, d));
         else {
             const ParamDef *p = page_param(page, i);
@@ -2161,7 +2171,7 @@ SMALL int h1_control(int enc, int *lo, int *hi, const char **name, const char **
         v = st.inst; b = NINST - 1; nm = "PRESETS"; tx = insts[st.inst]->name;
         break;
     case H1_ENC_ALGO:
-        v = st.ip[st.inst].algo; b = NALGOS(st.inst) - 1; nm = "ALGORITHM"; tx = insts[st.inst]->algo[v];
+        v = st.ip[st.inst].algo; b = NALGOS(st.inst) - 1; nm = "ALGORITHM"; tx = algo_name(st.inst, v);
         break;
     case H1_ENC_SELECT:
         if ((btn_held & (1u << H1_BTN_EDIT)) && btn_fired[H1_BTN_EDIT]) {     /* (held, not on its way to a tap) */
@@ -2297,7 +2307,7 @@ SMALL static void draw_name(void)
 SMALL static APART void draw_still(void)
 {
     fit_text(120.0f, 92.0f, insts[st.inst]->name, 40.0f, 200.0f, 0.9f);
-    fit_text(120.0f, 146.0f, insts[st.inst]->algo[st.ip[st.inst].algo], 14.0f, 200.0f, 0.5f);
+    fit_text(120.0f, 146.0f, algo_name(st.inst, st.ip[st.inst].algo), 14.0f, 200.0f, 0.5f);
 }
 
 SMALL static void draw_hud(void)
@@ -2614,7 +2624,7 @@ SMALL static void draw_lfo_mark(f32 x, f32 y, f32 a)
     static f32 seen[LFO_PTS];
     static int seen_shape = -1, seen_at = -1, cyc;
     static f32 ph_was;
-    const uint8_t *l = st.ip[st.inst].lfo;
+    const uint8_t *l = st.ip[sound_inst()].lfo;
     f32 xy[2 * (LFO_PTS + 1)], w = 34.0f, hh = 9.0f, d = (f32)l[2] * 0.01f, s = 0.25f + 0.75f * d;
     f32 ph = fractf(vis.lfo_ph), cur = clampf(vis.lfo_raw, -1.0f, 1.0f);
     int i, n, pass, at;
@@ -2675,7 +2685,7 @@ SMALL static void draw_page(void)
         if (page == PG_GLO)
             put_s(put_s(buf, "HOLD GLO: "), O_CLICK[st.seq[5] < 3 ? st.seq[5] : 0]);
         else
-            put_s(buf, st.ip[st.inst].lfo[1] >= LFO_KEY ? "HOLD LFO: KEY" : st.ip[st.inst].lfo[1] >= LFO_SYNC ? "HOLD LFO: SYNC" : "HOLD LFO: FREE");
+            put_s(buf, st.ip[sound_inst()].lfo[1] >= LFO_KEY ? "HOLD LFO: KEY" : st.ip[sound_inst()].lfo[1] >= LFO_SYNC ? "HOLD LFO: SYNC" : "HOLD LFO: FREE");
         g_text(13.0f, 43.0f, buf, 8.0f, 1.0f, 0.5f * intro, 0);
     }
     if (page == PG_FX || page == PG_MASTER)
@@ -2898,7 +2908,7 @@ SMALL void ui_frame(uint32_t now_ms)
         g_dim(1.0f);
         g_mode(G_MAX);
         g_origin(0.0f, 0.0f);
-        if (!beat_view())
+        if (!beat_view() && (!band_view() || opt[OPT_ANIM] || st.hud))      /* (BAND's knobs are on its picture) */
             draw_hud();
         draw_seq_mark();
         draw_toast();
@@ -2934,6 +2944,7 @@ SMALL void ui_frame(uint32_t now_ms)
 SMALL void ui_init(void)
 {
     chords_init();
+    band_init();
     vis.fresh = 1;
     vis.algo = vis.algo_prev = st.ip[st.inst].algo;
     vis.algo_t = 1.0f;
@@ -3145,7 +3156,7 @@ SMALL uint32_t h1_button_leds(void)
     if (st.keys[3]) m |= 1u << H1_BTN_SEL;
     if (s == LOOP_PLAY || s == LOOP_DUB || s == LOOP_REC) m |= 1u << H1_BTN_PLAY;
     if (s == LOOP_REC || s == LOOP_DUB || (s == LOOP_ARMED && beat_pulse() > 0.7f)) m |= 1u << H1_BTN_REC;
-    if (beat_on()) m |= 1u << H1_BTN_PLAY;
+    if (beat_on() || band_running()) m |= 1u << H1_BTN_PLAY;
     if (beat_live() && beat_recording()) m |= 1u << H1_BTN_REC;
     if (seq.playing || seq.loop_state >= LOOP_REC) m |= 1u << H1_BTN_PLAY;
     if (seq.mode == SEQ_STEP && seq.write) m |= 1u << H1_BTN_REC;

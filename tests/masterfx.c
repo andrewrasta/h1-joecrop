@@ -43,6 +43,8 @@ static double tail60(double *bright)              /* seconds from a hit to 60 dB
     for (i = 6; i < 900; i += 6) { e = energy(6); if (i == 30) *bright = hi / (en + 1e-20); if (e < e0 * 1e-6) break; }
     return i / 60.0;
 }
+/* BAND's drums and bass play on by themselves: its chord alone */
+static void alone(int k) { if (k == I_BAND) KNOBS_NOW(k)[0] = KNOBS_NOW(k)[1] = 0; }
 int main(int c, char **v)
 {
     const char *dir = c > 1 ? v[1] : 0, *nm, *tx; int lo, top, i, k; double a, b, d, br[3], t[5]; uint32_t n; static uint8_t blob[sizeof(H1State)];
@@ -57,9 +59,9 @@ int main(int c, char **v)
     h1_encoder(H1_ENC_SELECT, -1); go(1); CHECK(h1_page() == PG_MASTER, "and back");
     /* REVERB: a dry instrument rings on, on all of them, and no louder than it can take */
     for (k = 0; k < NINST; k++) {
-        fresh(k); st.ip[k].env[3] = 0;
+        fresh(k); st.ip[k].env[3] = 0; alone(k);
         go(120); a = hit(); go(60); b = energy(60);
-        fresh(k); st.ip[k].env[3] = 0; mfx[MFX_REVERB] = 60;
+        fresh(k); st.ip[k].env[3] = 0; alone(k); mfx[MFX_REVERB] = 60;
         go(120); a = hit(); go(60); d = energy(60);
         printf("%-7s a second after a note: dry %.2g, REVERB 60 %.2g\n", insts[k]->name, b, d);
         CHECK(d > b * 1.2 && d > 1e-6, "REVERB rings on over a dry instrument");

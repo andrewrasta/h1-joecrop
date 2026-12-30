@@ -72,7 +72,7 @@ int main(void)
     CHECK(NALGOS(LAVA) == 9 && !strcmp(insts[LAVA]->algo[8], "HOOVER"), "LAVA has nine algorithms, the ninth HOOVER");
     for (i = 0; i < NINST; i++)
         if (i != LAVA && i != MOCHI)
-            CHECK(NALGOS(i) == 8, "every other instrument but MOCHI has eight");
+            CHECK(NALGOS(i) == (i == I_BAND ? NSTYLE : 8), "every other instrument has eight, but B-SIDE, which has its styles");
     CHECK(NALGOS(MOCHI) == 9 && !strcmp(insts[MOCHI]->algo[8], "GRAND"), "MOCHI has nine, the ninth GRAND");
     to(LAVA, 7);
     h1_encoder(H1_ENC_ALGO, 1);

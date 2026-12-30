@@ -11,7 +11,12 @@
 #ifdef H1_808
 #define NINST 16                 /* (the 808 and its grid: beat.h) */
 #else
-#define NINST 15
+#define NINST 16
+#endif
+#ifdef H1_808
+#define I_BAND (-1)              /* (the 808 has its place) */
+#else
+#define I_BAND 15
 #endif
 #define PIANO(i) ((i) == 14)         /* MOCHI: its SUSTAIN is a pedal (piano_env) */
 #define NALGO 9                  /* algorithms an instrument may have: eight each, and LAVA (HOOVER) and MOCHI (GRAND) a ninth */
@@ -44,6 +49,8 @@ typedef struct Voice {
     uint8_t seq;                 /* 1: the sequencer started it (LAYERS), and the sequencer lets it go */
     uint8_t lay;                 /* the recorded layer it sounds as (1..NLAYER, with its own settings), 0 = none */
     uint8_t vel;                 /* the note's velocity, 1..127 (the panel's keys: 127) */
+    uint8_t from, flay;          /* a chord of BAND's, which another instrument plays (part, lay 0): the part it is
+                                  * recorded as and its layer. 0: any other note */
     uint8_t declick;             /* 1: it was taken over while it still sounded (voice_on_part) */
     uint32_t serial;             /* counts note-ons: the picture sees a new note when it changes */
     uint32_t stamp;              /* allocation order */
@@ -58,6 +65,7 @@ typedef struct Voice {
     uint32_t u[3];
     uint32_t q[4];
     SmpR r[2];
+    f32 vg;                      /* from: BAND's volume, eased (else 1) */
     f32 vamp, vk, vlp[2];        /* velocity: the gain, the low-pass's coefficient (1: open) and its two poles */
     f32 last, tail;              /* the last sample it put in the mix (gain in, before the pan), and what is
                                   * left of a jump when it was taken over, dying away */
@@ -179,7 +187,7 @@ typedef struct H1State {
 #define fx_time() (st.seq[7] - 1u < 8u ? (int)st.seq[7] - 1 : 3)
 
 /* the four home knobs of an instrument's algorithm, and of the algorithm it is on */
-#define KNOBS(inst, algo) (st.knob[inst][(uint32_t)(algo) < NALGO ? (uint32_t)(algo) : 0u])
+#define KNOBS(inst, algo) (st.knob[inst][(uint32_t)(algo) < NALGO && (inst) != I_BAND ? (uint32_t)(algo) : 0u])       /* (BAND's styles share one set) */
 #define KNOBS_NOW(inst) KNOBS(inst, st.ip[inst].algo)
 void knobs_default(int inst, int algo);          /* h1.c: one algorithm's knobs as new; algo < 0: all of the instrument's */
 
@@ -188,11 +196,15 @@ void knobs_default(int inst, int algo);          /* h1.c: one algorithm's knobs 
 
 /* A part: an instrument and one of its algorithms, in a byte. What a recorded note remembers, so that
  * with LAYERS on it goes on sounding as it was played when another instrument is in hand. Counted from
- * 1 (0 is none): 1 + inst * NALGO + algo, so sixteen instruments of nine fit. */
-#define PART(inst, algo) ((uint8_t)(1u + (uint32_t)(inst) * NALGO + ((uint32_t)(algo) < NALGO ? (uint32_t)(algo) : 0u)))
-#define PART_SOME(p) ((uint32_t)(p) - 1u < (uint32_t)(NINST * NALGO))
-#define PART_INST(p) (PART_SOME(p) ? (int)(((uint32_t)(p) - 1u) / NALGO) : 0)
-#define PART_ALGO(p) (PART_SOME(p) ? (int)(((uint32_t)(p) - 1u) % NALGO) : 0)
+ * 1 (0 is none): 1 + inst * NALGO + algo, so sixteen instruments of nine fit. BAND, the last, has room for more. */
+#define NSTYLE 13                /* BAND's styles */
+#define PART_N (NINST * NALGO + (I_BAND >= 0 ? NSTYLE - NALGO : 0))
+#define PART(inst, algo) ((uint8_t)(1u + (uint32_t)(inst) * NALGO + ((uint32_t)(algo) < ((inst) == I_BAND ? NSTYLE : NALGO) ? (uint32_t)(algo) : 0u)))
+#define PART_SOME(p) ((uint32_t)(p) - 1u < (uint32_t)PART_N)
+/* (functions: written out in each of the places that ask they came to a kilobyte) */
+#define PART_INST(p) part_inst((int)(p))
+#define PART_ALGO(p) part_algo((int)(p))
+int part_inst(int p), part_algo(int p);
 
 extern H1State st;
 
@@ -272,12 +284,13 @@ typedef struct InstDef {
 } InstDef;
 
 extern const InstDef inst_pip, inst_bonk, inst_urchin, inst_twang, inst_lava, inst_knot, inst_ink, inst_tide,
-                     inst_bard, inst_turbo, inst_cozy, inst_koi, inst_tilt, inst_plunk, inst_mochi, inst_eight;
+                     inst_bard, inst_turbo, inst_cozy, inst_koi, inst_tilt, inst_plunk, inst_mochi, inst_band, inst_eight;
 extern const InstDef *const insts[NINST];
 /* how many algorithms an instrument has: eight, or nine where it names a ninth */
-#define NALGOS(i) (insts[i]->algo[NALGO - 1] ? NALGO : NALGO - 1)
+#define NALGOS(i) ((i) == I_BAND ? NSTYLE : insts[i]->algo[NALGO - 1] ? NALGO : NALGO - 1)
+const char *algo_name(int inst, int a);          /* (band.c: BAND's do not fit in its InstDef) */
 /* a part that names an instrument and one of the algorithms it has */
-static inline int part_ok(uint32_t p) { return PART_SOME(p) && PART_ALGO(p) < NALGOS(PART_INST(p)); }
+int part_ok(uint32_t p);
 
 /* ---- settings pages ------------------------------------------------------------------- */
 enum { PG_HOME, PG_FX, PG_KEYS, PG_ENV, PG_LFO, PG_GLO, PG_ARP, PG_SEQ, PG_MIDI, PG_SETUP, PG_PLAY, PG_MASTER, NPAGE };
@@ -339,6 +352,7 @@ enum { EV_NOTE_ON = 1, EV_NOTE_OFF, EV_PANIC, EV_INST, EV_UNLATCH, EV_REC, EV_PL
                                   * bits 16..22 where it is, 24..30 where it was */
        EV_MOVES,                 /* a layer's MOVES switched: what its movements stand at, again; with a = the layer,
                                   * bits 16..20: these lanes' movement cleared */
+       EV_BAND,                  /* a chord on BAND: a its cue, bits 24..31 when, in 2 ms */
        EV_TAP };                 /* a tap of tap tempo (EDIT held, the first key) */
 extern const void *volatile eng_load_p;
 extern volatile uint32_t eng_load_n;
@@ -455,6 +469,40 @@ void chords_frame(uint32_t ms);
 void chords_draw(f32 dt, f32 dim, int still);
 #define H1_SCRATCH_N 1681                        /* one frame's working numbers (inst_lava.c) */
 extern f32 h1_scratch[H1_SCRATCH_N];
+
+void chords_name(int cue, f32 x, f32 y, f32 size, f32 w);         /* a chord's name, x its middle, no wider than w */
+
+/* band.c: BAND, the instrument (I_BAND in insts[]): a key plays a chord (CHORDS' own keys, always on there), and the drums
+ * and a bass come along on two record players. A chord is told to them as a cue, in six bits: chords.c makes it, a
+ * recorded note carries it (LEv.on), and notes that come without one are listened to. */
+int band_playing(int deck);                      /* 0 the drums' record, 1 the bass's: it is turning (at 0 it is off) */
+f32 band_trim(int inst);
+int band_fresh(void);                            /* it has only just started, on no bar yet */
+int band_keys(int lay);                          /* the instrument its chords are played on: KEYS, or its layer's */
+int sound_inst(void);                            /* whose ENV, LFO and FX the pages turn: the instrument in hand, or BAND's KEYS */
+extern int page_own;                             /* (but BAND's own, while a state is read) */
+void band_init(void);
+/* the engine's: */
+int band_running(void);
+f32 band_bar(void);                              /* ticks into the bar */
+void band_start(void);
+void band_stop(void);
+#define CUE(pc, fifth, third) (1u + (uint32_t)(pc) % 12u + 12u * ((fifth) == 6 ? 0u : (fifth) == 8 ? 1u : (third) ? (uint32_t)(third) - 1u : 4u))   /* 1..60. third: 3, 4, or 0 for none */
+void band_chord(int cue, int lay, f32 ticks);    /* cue 0: whatever is heard on it by then */
+void band_tick(f32 dticks, f32 where);
+#define SEQ_BAND 4                               /* Voice.seq of what it plays (1 the loop's, 2 the 808's, 3 a pattern's) */
+void eng_band_on(int part, int note, int vel, f32 gain);
+void eng_band_off(int part, int note);
+int eng_band_heard(int lay);                     /* the cue for the notes held on BAND now */
+int eng_band_as(int lay, int *algo, f32 k[4], f32 *gain);        /* how it stands, in hand (0) or as a layer; 0: not heard */
+void eng_post_band(int cue, int ms);
+/* inst_mochi.c: a key of it, which BAND's chords are played on */
+void mochi_note(Voice *v, const Blk *b);
+void mochi_render(Voice *v, const Blk *b, f32 *out, int n);
+
+/* ui.c: a word or a number into a line; the end of it is given */
+char *put_s(char *d, const char *s);
+char *put_i(char *d, int v);
 
 /* scale helper shared by UI and engine */
 int scale_snap(int note);

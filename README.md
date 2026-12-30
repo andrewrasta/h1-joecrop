@@ -16,11 +16,12 @@ without either fork's changes.
 - **Recorded knobs:** turn a sound knob while you record and it plays back with the layer; fade a layer's volume the same way. The MOVES screen shows every line of a layer, and clears them. See [Moves](#moves)
 - **MASTER FX:** press FX twice for a reverb over the whole mix, the size and damping of its room, and a filter over everything. See [MASTER FX](#master-fx)
 - **Chords:** hold ARP and each white key plays a whole chord, with 26 sets of chords to choose from and the black keys to alter them. See [Chords](#chords)
+- **B-SIDE, a new instrument:** one key is a whole chord, with drums and a bass that follow it, on two record players, in thirteen styles, the chords on any instrument. They play on while you solo on another instrument. See [B-side](#b-side)
 - **MOCHI, a new instrument:** electric pianos, a Rhodes and a Wurlitzer through their amps and pedals, and a grand, played by a cat
 
 ### Changes from Robert-K's fork
 
-- **ORBIT and HAUNT are gone**, to make room for MOCHI and the chords, so there are fifteen instruments. Loops, slots and settings saved by an earlier version don't load
+- **ORBIT and HAUNT are gone**, to make room for MOCHI and the chords, and with MOCHI and B-SIDE there are sixteen instruments. Loops, slots and settings saved by an earlier version don't load
 - **A short take over a longer loop plays once, where you played it.** It used to repeat over the whole loop; TRACKS can still have it do that
 - **Steps and the loop play together** with LAYERS on. Changing between LOOP and STEP no longer stops the music
 - **Solo is a double tap.** Holding a layer's key only selects it for the knobs
@@ -49,7 +50,7 @@ without either fork's changes.
 - **USB recording:** always at full level. MASTER only sets the speaker and headphones.
 - **Octaves:** three each way, and notes you hold move with the octave.
 
-Custom firmware for the M-VAVE FM-1. Fifteen instruments with dynamic visuals. Eight algorithms 
+Custom firmware for the M-VAVE FM-1. Sixteen instruments with dynamic visuals. Eight algorithms 
 and four live knobs, plus a loop recorder, a step sequencer, an arpeggiator and a metronome. 
 Works on both the original flash chip and the newer UC25HQ80. Uses fm1-base.
 
@@ -66,7 +67,7 @@ FM-1's TRS jack is an input. See [USB audio and MIDI](#usb-audio-and-midi).
 <img src="docs/img/cozy.webp" width="104" alt="COZY"> <img src="docs/img/koi.webp" width="104" alt="KOI"> <img src="docs/img/tide.webp" width="104" alt="TIDE">
 <img src="docs/img/pip.webp" width="104" alt="PIP"> <img src="docs/img/bonk.webp" width="104" alt="BONK"> <img src="docs/img/urchin.webp" width="104" alt="URCHIN"> <img src="docs/img/twang.webp" width="104" alt="TWANG"> <img src="docs/img/lava.webp" width="104" alt="LAVA">
 <img src="docs/img/knot.webp" width="104" alt="KNOT"> <img src="docs/img/ink.webp" width="104" alt="INK"> <img src="docs/img/bard.webp" width="104" alt="BARD"> <img src="docs/img/turbo.webp" width="104" alt="TURBO"> <img src="docs/img/tilt.webp" width="104" alt="TILT">
-<img src="docs/img/plunk.webp" width="104" alt="PLUNK"> <img src="docs/img/mochi.webp" width="104" alt="MOCHI">
+<img src="docs/img/plunk.webp" width="104" alt="PLUNK"> <img src="docs/img/mochi.webp" width="104" alt="MOCHI"> <img src="docs/img/band.webp" width="104" alt="B-SIDE">
 </p>
 
 **The full guide is at [jakehandy.com/h1](https://jakehandy.com/h1).** It covers every instrument's
@@ -89,6 +90,7 @@ knobs and algorithms, the settings pages, loop and step recording, and FAQs.
 | **TILT** | electronic drum kits, 8-bit first, on a pinball table that is a drum kit: the kick is the flippers, the snare and toms are the bumpers, the crash fires the plunger | TUNE, DECAY, BOUNCE, BITS |
 | **PLUNK** | drum kits of recorded hits: gong, bells, darbuka, congas, timpani, anvil; a steel tongue drum in the grass of a garden in the rain, by a stone lantern | TUNE, DECAY, WIND, STORM |
 | **MOCHI** | electric pianos, a Rhodes and a Wurlitzer through their amps and pedals, and a grand; ENV's SUSTAIN is the pedal. A cat plays every note on its own key | BARK, BELL, MOTION, DRIVE |
+| **B-SIDE** | a backing band from one key: a chord on the instrument you choose, and drums and a bass that follow it, on two record players. Its algorithms are its thirteen styles. See [B-side](#b-side) | DRUMS, BASS, KEYS, BUSY |
 
 <p>
 <img src="docs/img/page.png" width="200" alt="A settings page: four columns, one per knob"> <img src="docs/img/step.png" width="200" alt="A step pattern, the notches along the bottom"> <img src="docs/img/hud.png" width="200" alt="TIDE with the knob strip pinned">
@@ -485,6 +487,42 @@ ARP, HOLD, the loop, LAYERS and MIDI out get the chord's notes as if you had pla
 together: it snaps as one, with its strum as you played it. A chord is four of the eight voices, so a looped
 chord under a live one uses them all. The drum kits (BONK, TILT, PLUNK) keep their own keys, and notes that come in
 over MIDI are played as they are.
+
+### B-side
+
+<img src="docs/img/band.png" width="200" alt="B-SIDE: two record players, the chord between their faders">
+
+**B-SIDE** is the instrument after MOCHI: your backing band. A key plays a chord, and the first one starts two record
+players: the drums on the left, the bass on the right. The bass goes to each new chord as you play it, and the band
+plays on when you let go. One turn of a record is a bar, and each mark sounds as it comes to the needle.
+
+Turn PRESETS to another instrument and the band keeps going, so you can play over it.
+
+| Control | What it does |
+|---|---|
+| ALGORITHM | The style: LO-FI, SOUL, BOSSA, DISCO, REGGAE, FUNK, ROCK, JAZZ, POP, HOUSE, TRAP, REGGAETON, COUNTRY. The tempo stays where you set it, and so do the knobs |
+| KNOB 1, DRUMS and KNOB 2, BASS | How loud each is: the two faders. At 0 it is off, and its record stops |
+| KNOB 3, KEYS | The instrument that plays the chords: MOCHI, COZY, KOI, TIDE, PIP, URCHIN, TWANG, LAVA, KNOT, INK, BARD, TURBO. Each click is the next one, and it goes round |
+| KNOB 4, BUSY | How much the drums and the bass play, from the bare beat up |
+| OCT − and OCT + | The chords' octave |
+| PLAY | Stops the band, from any instrument. With B-SIDE in hand it starts it again |
+| HOME | The chords' river, where the knobs are COLOR, SPREAD, STRUM and SET. HOME again: the records |
+
+The chords sound the way you left the instrument on KEYS: its algorithm, its knobs, its volume. ENV, LFO and FX in
+B-SIDE are that instrument's too, so turning them there changes it everywhere.
+
+The white keys are the chords of [CHORDS](#chords), and the black keys do what they do there. ARP held does nothing
+here: the keys are always chords. SPREAD keeps the root at the bottom.
+
+A loop records the chords, and the drums and bass come along with them each time round. If the band is not playing yet,
+the take's first bar starts with your first chord. Its layer keeps the style, the KEYS and the other knobs it was played
+with, and its volume and mute in the mixer are the whole band's; its pan and its sends do nothing, as the chords go out
+through the instrument on KEYS. A step pattern works the same way, and so do chords played over MIDI. The drums and bass
+themselves aren't recorded or sent out over MIDI.
+
+The drums are BONK, and the bass is TWANG, URCHIN or LAVA by the style, with the settings those instruments have now.
+A chord is four of the eight voices and the drums and bass take up to four, and they leave a chord that rings on
+alone. Playing over the band may still cut a note short.
 
 **On a Mac,** `tools/play_mac.sh` builds h1 as a window and starts it, with sound, to play from the keyboard.
 

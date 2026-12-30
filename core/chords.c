@@ -101,11 +101,13 @@ typedef struct ChEv {
     uint8_t n[NV];               /* its notes as they are set and drawn: not yet moved by the key's octave, OCT or TRANSP */
     uint8_t deg, kind, vel, mod;
     int8_t grp;
+    uint8_t cue;                 /* what BAND was told of it (0: it was another instrument's) */
     Name nm;
     f32 from[NV];                /* where its strands came from: the last chord's, wherever they had got to */
 } ChEv;
 static struct {
     uint8_t on, hide;            /* hide: the instrument's own picture, the chords still on */
+    uint8_t river;               /* BAND, where they always are: the river is up, not the records */
     uint8_t k[4];
     uint8_t alt;                 /* F# G# A# down now: MOD_ bits */
     int8_t pos;                  /* where in the set's order, -1: before it */
@@ -132,10 +134,10 @@ int chords_on(void) { return C.on; }
 int chords_live(void)                            /* (a drum kit's keys stay its drums) */
 {
     const InstDef *d = insts[st.inst];
-    return C.on && d != &inst_bonk && d != &inst_tilt && d != &inst_plunk && !beat_live();
+    return st.inst == I_BAND || (C.on && d != &inst_bonk && d != &inst_tilt && d != &inst_plunk && !beat_live());
 }
-int chords_view(void) { return chords_live() && !C.hide; }
-void chords_flip(void) { C.hide ^= 1; }
+int chords_view(void) { return st.inst == I_BAND ? C.river : chords_live() && !C.hide; }
+void chords_flip(void) { if (st.inst == I_BAND) C.river ^= 1; else C.hide ^= 1; }
 
 static const Set *set_of(void)                   /* (KEYS SCALE counts for the first alone) */
 {
@@ -243,7 +245,7 @@ SMALL static void make(int deg, int mod, Chord *h)
     else if (col == SUS2 && !HAS(2)) col = SUS4;
     if (bass && (col == POWER || col >= FOURTHS)) col = TRIAD;
     h->root = (root > 6 ? root - 12 : root) + r;
-    h->pin = IS_WALK(s) || over;
+    h->pin = IS_WALK(s) || over || st.inst == I_BAND;            /* (BAND: the root stays under them, so it can be heard) */
     if (!over) {
         iv[0] = 0; iv[1] = t[0]; iv[2] = t[1]; iv[3] = 12;       /* (a triad: the root twice) */
         switch (col) {
@@ -419,7 +421,7 @@ SMALL static void unpack(void)
 }
 SMALL void chords_init(void)
 {
-    C.on = C.hide = C.latched = C.crab = 0;
+    C.on = C.hide = C.river = C.latched = C.crab = 0;
     C.key = C.go = -1;
     C.pos = -1;
     C.alt = 0;
@@ -503,6 +505,19 @@ SMALL static void strike(int key, int deg, int grp, int vel, int mod)
     for (v = 0; v < NV; v++)
         e->from[v] = was && was->off == now ? strand_y(was, v, (f32)imin((int)(now - was->t), 1000) * 0.001f) : note_y(e, v);
     shift = 12 * (grp + st.octave) + opt[OPT_TRANS] - TRANS_MID;
+    if (st.inst == I_BAND) {                     /* its drums and bass hear of it first: its lowest note, and the fifth and third over that */
+        int fifth = 7, third = 0;
+        for (v = 1; v < NV; v++) {
+            int d = (h.iv[v] - h.iv[0]) % 12;
+            if (d == 6 || d == 8) fifth = d;
+            if (d == 3 || d == 4) third = d;
+        }
+        for (v = 1; v < NV; v++)
+            if ((h.iv[v] - h.iv[0]) % 12 == 7) fifth = 7;
+        e->cue = (uint8_t)CUE(h.root + h.iv[0] + shift + 120, fifth, third);
+        eng_post_band(e->cue, ahead);
+    } else
+        e->cue = 0;
     for (v = 0; v < NV; v++) {
         int late = st.ip[st.inst].arp[0] ? 0 : v * C.k[2] * 80 / 100;        /* ms (the ARP does its own) */
         C.out[v] = (uint8_t)iclamp(e->n[v] + shift, 0, 127);
@@ -768,6 +783,23 @@ static SMALL void name(const Name *nm, f32 x, f32 y, f32 size, f32 w, f32 a, int
     }
     if (a > 0.01f)
         name_run(nm, align == 1 ? x - l * 0.5f : align == 2 ? x - l : x, y, size, w, a, 1);
+}
+
+/* the chord a cue was made of, as it was named if it is one of the last played; else its triad (a loop from a slot) */
+SMALL void chords_name(int cue, f32 x, f32 y, f32 size, f32 w)
+{
+    static const char *const Q[5] = {"m-5", "+", "m", "", "5"};
+    Name nm = {0, NOBASS, 0, 0, Q[(cue - 1) / 12 % 5]};
+    f32 l, z = size;
+    int i;
+    spell((cue - 1) % 12, 0, &nm.letter, &nm.acc);
+    for (i = FIRST; i < (int)C.n; i++)
+        if (EVN(i)->cue == cue)
+            nm = EVN(i)->nm;
+    l = name_run(&nm, 0.0f, 0.0f, size, 4.0f, 1.0f, 0);
+    if (l > w)
+        z *= w / l;
+    name(&nm, x, y + (size - z) * 0.5f, z, z * 0.105f, 1.0f, 1);
 }
 
 /* ---- the water --------------------------------------------------------------------------------- */
