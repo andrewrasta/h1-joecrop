@@ -49,6 +49,8 @@ typedef struct Voice {
     uint8_t seq;                 /* 1: the sequencer started it (LAYERS), and the sequencer lets it go */
     uint8_t lay;                 /* the recorded layer it sounds as (1..NLAYER, with its own settings), 0 = none */
     uint8_t vel;                 /* the note's velocity, 1..127 (the panel's keys: 127) */
+    uint8_t from, flay;          /* a chord of BAND's, which another instrument plays (part, lay 0): the part it is
+                                  * recorded as and its layer. 0: any other note */
     uint8_t declick;             /* 1: it was taken over while it still sounded (voice_on_part) */
     uint32_t serial;             /* counts note-ons: the picture sees a new note when it changes */
     uint32_t stamp;              /* allocation order */
@@ -63,6 +65,7 @@ typedef struct Voice {
     uint32_t u[3];
     uint32_t q[4];
     SmpR r[2];
+    f32 vg;                      /* from: BAND's volume, eased (else 1) */
     f32 vamp, vk, vlp[2];        /* velocity: the gain, the low-pass's coefficient (1: open) and its two poles */
     f32 last, tail;              /* the last sample it put in the mix (gain in, before the pan), and what is
                                   * left of a jump when it was taken over, dying away */
@@ -184,7 +187,7 @@ typedef struct H1State {
 #define fx_time() (st.seq[7] - 1u < 8u ? (int)st.seq[7] - 1 : 3)
 
 /* the four home knobs of an instrument's algorithm, and of the algorithm it is on */
-#define KNOBS(inst, algo) (st.knob[inst][(uint32_t)(algo) < NALGO ? (uint32_t)(algo) : 0u])
+#define KNOBS(inst, algo) (st.knob[inst][(uint32_t)(algo) < NALGO && (inst) != I_BAND ? (uint32_t)(algo) : 0u])       /* (BAND's styles share one set) */
 #define KNOBS_NOW(inst) KNOBS(inst, st.ip[inst].algo)
 void knobs_default(int inst, int algo);          /* h1.c: one algorithm's knobs as new; algo < 0: all of the instrument's */
 
@@ -193,11 +196,15 @@ void knobs_default(int inst, int algo);          /* h1.c: one algorithm's knobs 
 
 /* A part: an instrument and one of its algorithms, in a byte. What a recorded note remembers, so that
  * with LAYERS on it goes on sounding as it was played when another instrument is in hand. Counted from
- * 1 (0 is none): 1 + inst * NALGO + algo, so sixteen instruments of nine fit. */
-#define PART(inst, algo) ((uint8_t)(1u + (uint32_t)(inst) * NALGO + ((uint32_t)(algo) < NALGO ? (uint32_t)(algo) : 0u)))
-#define PART_SOME(p) ((uint32_t)(p) - 1u < (uint32_t)(NINST * NALGO))
-#define PART_INST(p) (PART_SOME(p) ? (int)(((uint32_t)(p) - 1u) / NALGO) : 0)
-#define PART_ALGO(p) (PART_SOME(p) ? (int)(((uint32_t)(p) - 1u) % NALGO) : 0)
+ * 1 (0 is none): 1 + inst * NALGO + algo, so sixteen instruments of nine fit. BAND, the last, has room for more. */
+#define NSTYLE 13                /* BAND's styles */
+#define PART_N (NINST * NALGO + (I_BAND >= 0 ? NSTYLE - NALGO : 0))
+#define PART(inst, algo) ((uint8_t)(1u + (uint32_t)(inst) * NALGO + ((uint32_t)(algo) < ((inst) == I_BAND ? NSTYLE : NALGO) ? (uint32_t)(algo) : 0u)))
+#define PART_SOME(p) ((uint32_t)(p) - 1u < (uint32_t)PART_N)
+/* (functions: written out in each of the places that ask they came to a kilobyte) */
+#define PART_INST(p) part_inst((int)(p))
+#define PART_ALGO(p) part_algo((int)(p))
+int part_inst(int p), part_algo(int p);
 
 extern H1State st;
 
@@ -280,9 +287,10 @@ extern const InstDef inst_pip, inst_bonk, inst_urchin, inst_twang, inst_lava, in
                      inst_bard, inst_turbo, inst_cozy, inst_koi, inst_tilt, inst_plunk, inst_mochi, inst_band, inst_eight;
 extern const InstDef *const insts[NINST];
 /* how many algorithms an instrument has: eight, or nine where it names a ninth */
-#define NALGOS(i) (insts[i]->algo[NALGO - 1] ? NALGO : NALGO - 1)
+#define NALGOS(i) ((i) == I_BAND ? NSTYLE : insts[i]->algo[NALGO - 1] ? NALGO : NALGO - 1)
+const char *algo_name(int inst, int a);          /* (band.c: BAND's do not fit in its InstDef) */
 /* a part that names an instrument and one of the algorithms it has */
-static inline int part_ok(uint32_t p) { return PART_SOME(p) && PART_ALGO(p) < NALGOS(PART_INST(p)); }
+int part_ok(uint32_t p);
 
 /* ---- settings pages ------------------------------------------------------------------- */
 enum { PG_HOME, PG_FX, PG_KEYS, PG_ENV, PG_LFO, PG_GLO, PG_ARP, PG_SEQ, PG_MIDI, PG_SETUP, PG_PLAY, PG_MASTER, NPAGE };
@@ -467,10 +475,13 @@ void chords_name(int cue, f32 x, f32 y, f32 size, f32 w);         /* a chord's n
 /* band.c: BAND, the instrument (I_BAND in insts[]): a key plays a chord (CHORDS' own keys, always on there), and the drums
  * and a bass come along on two record players. A chord is told to them as a cue, in six bits: chords.c makes it, a
  * recorded note carries it (LEv.on), and notes that come without one are listened to. */
-int band_playing(int deck);                      /* 0 the drums' record, 1 the bass's: it is turning */
-void band_cut(int deck);                         /* stopped, or put back on */
+int band_playing(int deck);                      /* 0 the drums' record, 1 the bass's: it is turning (at 0 it is off) */
+f32 band_trim(int inst);
+int band_fresh(void);                            /* it has only just started, on no bar yet */
+int band_keys(int lay);                          /* the instrument its chords are played on: KEYS, or its layer's */
+int sound_inst(void);                            /* whose ENV, LFO and FX the pages turn: the instrument in hand, or BAND's KEYS */
+extern int page_own;                             /* (but BAND's own, while a state is read) */
 void band_init(void);
-void band_tempo(int first);                      /* the style's tempo, if nothing recorded has one (first: only if TEMPO is as it came) */
 /* the engine's: */
 int band_running(void);
 f32 band_bar(void);                              /* ticks into the bar */

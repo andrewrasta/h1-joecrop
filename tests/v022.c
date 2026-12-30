@@ -161,7 +161,7 @@ int main(void)
                 Heard h = taken(chord, i, a);
                 if (h.peak > worst) worst = h.peak;
                 if (h.peak > ceiling)
-                    printf("  %s %s: peak %d over %d\n", insts[i]->name, insts[i]->algo[a], (int)h.peak, (int)ceiling);
+                    printf("  %s %s: peak %d over %d\n", insts[i]->name, algo_name(i, a), (int)h.peak, (int)ceiling);
                 CHECK(h.peak <= ceiling, "six keys never pass the limiter's ceiling");
                 CHECK(h.peak > 400000 || !strcmp(insts[i]->name, "808"), "and they are heard");   /* (a step it writes is not) */
             }

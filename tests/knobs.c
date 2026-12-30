@@ -222,7 +222,7 @@ int main(void)
     for (i = 0; i < NINST; i++) {
         if ((int)strlen(insts[i]->name) > longest) longest = (int)strlen(insts[i]->name);
         for (a = 0; a < NALGOS(i); a++)
-            if ((int)strlen(insts[i]->algo[a]) > longest) longest = (int)strlen(insts[i]->algo[a]);
+            if ((int)strlen(algo_name(i, a)) > longest) longest = (int)strlen(algo_name(i, a));
     }
     CHECK(longest + 6 < 24, "the longest name and RESET fit the toast");
 

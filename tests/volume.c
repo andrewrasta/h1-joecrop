@@ -101,9 +101,12 @@ static void set_vol_now(int v)                   /* (no sound in between) */
     h1_control_set(H1_ENC_SELECT, v);
     h1_button(H1_BTN_EDIT, 0);
 }
+static int take_bpm;                             /* (0: the tempo h1 comes with) */
 static Heard take(int kind, int i, int v)
 {
     h1_init(44100);
+    if (take_bpm)
+        st.glo[0] = (uint8_t)take_bpm;
     st.seq[1] = 1;
     ms = 0;
     last_l = 0;
@@ -193,6 +196,11 @@ int main(void)
             printf("  %s: full %.3g, half %.3g (ratio %.4f), peak at nothing %d\n", insts[i]->name, full.energy, half.energy,
                    ratio, (int)none.peak);
     }
+    /* BAND's drums and bass take over its chords' voices, another at every tempo: what a voice was still
+     * putting out goes at the volume it had, not at BONK's */
+    for (take_bpm = 70; I_BAND >= 0 && take_bpm <= 170; take_bpm += 20)
+        CHECK(taken(T_CHORD, I_BAND, 0).peak == 0, "BAND at nothing is silent at any tempo");
+    take_bpm = 0;
     for (i = 0; i < NINST; i++) {
         /* full to nothing at a stroke under held keys: the sound goes down in about a hundredth of a
          * second, and no sample steps further from the last than the held sound's own did */

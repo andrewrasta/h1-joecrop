@@ -6,7 +6,7 @@ SMALL void knobs_default(int inst, int algo)
 {
     int a, k;
     for (a = 0; a < NALGO; a++)
-        if (algo < 0 || a == algo)
+        if (algo < 0 || a == algo || inst == I_BAND)
             for (k = 0; k < 4; k++)
                 KNOBS(inst, a)[k] = insts[inst]->def.knob0[k];
 }
@@ -237,6 +237,7 @@ SMALL static int state_take(const void *blob, uint32_t size)
     time_tidy();
     st.octave = (int8_t)iclamp(st.octave, -3, 3);
     st.hud &= 1;
+    page_own = 1;
     for (i = 0; i < NINST; i++) {
         uint8_t keep = st.inst;
         st.inst = (uint8_t)i;
@@ -257,6 +258,7 @@ SMALL static int state_take(const void *blob, uint32_t size)
             }
         st.inst = keep;
     }
+    page_own = 0;
     song_tidy();
     return 0;
 }
@@ -280,7 +282,7 @@ int h1_instrument_volume(int inst) { return inst >= 0 && inst < NINST ? INST_VOL
 void h1_two_cores(int (*run)(void (*fn)(uint32_t), uint32_t arg), int (*wait)(void)) { eng_two_cores(run, wait); }
 int h1_instrument_count(void) { return NINST; }
 const char *h1_knob_name(int inst, int k) { return inst >= 0 && inst < NINST && k >= 0 && k < 4 ? insts[inst]->knob[k] : ""; }
-const char *h1_algo_name(int inst, int a) { return inst >= 0 && inst < NINST && a >= 0 && a < NALGOS(inst) ? insts[inst]->algo[a] : ""; }
+const char *h1_algo_name(int inst, int a) { return inst >= 0 && inst < NINST && a >= 0 && a < NALGOS(inst) ? algo_name(inst, a) : ""; }
 uint32_t h1_voices_active(void) { return eng_voices(); }
 int h1_silent(void) { return eng_silent(); }
 void h1_load(int pct) { eng_load(pct); }

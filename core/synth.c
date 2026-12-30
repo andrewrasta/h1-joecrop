@@ -49,9 +49,13 @@ static const f32 algo_gain[NINST][NALGO] = {           /* (0: an algorithm the i
 #ifdef H1_808
     /* 808    */ {1.000f, 1.000f, 1.000f, 1.000f, 1.000f, 1.000f, 1.000f, 1.000f, 0.000f},
 #else
-    /* BAND   */ {0.971f, 0.839f, 0.797f, 0.691f, 0.691f, 1.111f, 0.656f, 0.971f, 0.000f},          /* (its chords, as loud as its drums and its bass) */
+    /* BAND   */ {1.0f},                         /* (its chords are played by the others) */
 #endif
 };
+
+SMALL APART int part_inst(int p) { return PART_SOME(p) ? imin((p - 1) / NALGO, NINST - 1) : 0; }
+SMALL APART int part_algo(int p) { return PART_SOME(p) ? p - 1 - part_inst(p) * NALGO : 0; }
+SMALL APART int part_ok(uint32_t p) { return PART_SOME(p) && part_algo((int)p) < NALGOS(part_inst((int)p)); }
 
 static f32 SR = 44100.0f, ISR = 1.0f / 44100.0f;
 static const InstDef *cur;
@@ -288,16 +292,53 @@ static void lfo_key(const Voice *v)
     lf->sh = rng_s(&lfo_rng);
 }
 
+/* what a voice is recorded as, and its layer: for BAND's chords not what it sounds as */
+static int own_part(const Voice *v) { return v->from ? v->from : v->part; }
+static int own_lay(const Voice *v) { return v->from ? v->flay : v->lay; }
+static f32 inst_gain(int i), lay_gain(int lay);
+static APART SMALL f32 from_gain(int l, int inst)            /* BAND's volume, for a chord of its layer l on another instrument */
+{
+    return band_trim(inst) * (l && l <= NLAYER && !st.layer[l - 1].open && PART_INST(st.layer[l - 1].part) == I_BAND ? lay_gain(l) : inst_gain(I_BAND & (NSLOT - 1)));
+}
+
+/* With no voice free, BAND's drums and bass keep to what is left beside a chord's four: one of their own is taken over,
+ * the oldest let go of, or else the drum struck last. (A fill would silence a chord that rings on, as the oldest there is.)
+ * 0: they have less than that, and take one as any note does. */
+static APART SMALL Voice *band_voice(void)
+{
+    Voice *v = 0;
+    int i, n = 0;
+    for (i = 0; i < NVOICE; i++) {
+        Voice *o = &voices[i];
+        if (!o->stage || o->seq != SEQ_BAND)
+            continue;
+        n++;
+        if (o->gate && insts[PART_INST(o->part)] != &inst_bonk)
+            continue;                            /* (not the bass, while it holds) */
+        if (!v || (o->gate != v->gate ? !o->gate : o->gate ? o->stamp > v->stamp : o->stamp < v->stamp))
+            v = o;
+    }
+    return n >= imax(vcap - 4, 2) ? v : 0;
+}
+
 static void voice_on_part(int note, int part, int seq, int lay, int vel)
 {
+    int from = 0, flay = 0;
     Voice *v = 0;
     const Blk *b;
     f32 was;
     int i, j, g, inst = PART_INST(part);
     if (note < 0 || note > 127)
         return;
+    if (inst == I_BAND) {                        /* (a chord of BAND's: played on its KEYS, as that instrument stands) */
+        from = part;
+        flay = lay;
+        inst = band_keys(lay);
+        part = PART(inst, st.ip[inst].algo);
+        lay = 0;
+    }
     for (i = 0; i < NVOICE && !v; i++)           /* (a piano's key strikes the string that still rings) */
-        if (voices[i].stage && (voices[i].gate || (PIANO(inst) && voices[i].lay == lay)) && voices[i].note == note && voices[i].part == part)
+        if (voices[i].stage && (voices[i].gate || (PIANO(inst) && voices[i].lay == lay)) && voices[i].note == note && voices[i].part == part && voices[i].from == from)
             v = &voices[i];
     for (i = j = g = 0; i < NVOICE; i++) {
         j += voices[i].stage != 0;
@@ -306,6 +347,8 @@ static void voice_on_part(int note, int part, int seq, int lay, int vel)
     for (i = 0; i < NVOICE && !v && j < vcap; i++)     /* (past the CPU guard's cap: one is taken over instead) */
         if (!voices[i].stage)
             v = &voices[i];
+    if (!v && seq == SEQ_BAND)
+        v = band_voice();
     if (!v && g < vcap) {                        /* (and with as many held as the cap, the oldest held one) */
         uint32_t best = 0xFFFFFFFFu;
         for (i = 0; i < NVOICE; i++)
@@ -341,6 +384,7 @@ static void voice_on_part(int note, int part, int seq, int lay, int vel)
     if (v->part && PART_INST(v->part) != inst) {
         uint32_t serial = v->serial;
         uint8_t idx = v->idx, *p = (uint8_t *)v;
+        was *= minf(ir[PART_INST(v->part)].ig / maxf(ir[inst].ig, 0.01f), 4.0f);     /* (it fades at this one's volume: as loud as at its own) */
         for (j = 0; j < (int)sizeof(Voice); j++)
             p[j] = 0;
         v->serial = serial;
@@ -353,6 +397,9 @@ static void voice_on_part(int note, int part, int seq, int lay, int vel)
     v->part = (uint8_t)part;
     v->seq = (uint8_t)seq;
     v->lay = (uint8_t)lay;
+    v->from = (uint8_t)from;
+    v->flay = (uint8_t)flay;
+    v->vg = from ? from_gain(flay, inst) : 1.0f;
     vel_set(v, vel);
     v->target = (f32)note;
     if (inst == cur_i) {
@@ -388,8 +435,8 @@ static void voice_off_part(int note, int part, int lay)   /* the sequencer lets 
 {
     int i;
     for (i = 0; i < NVOICE; i++)
-        if (voices[i].stage && voices[i].gate && voices[i].seq && voices[i].note == note && voices[i].part == part &&
-            voices[i].lay == lay) {
+        if (voices[i].stage && voices[i].gate && voices[i].seq && voices[i].note == note && own_part(&voices[i]) == part &&
+            own_lay(&voices[i]) == lay) {
             voices[i].gate = 0;
             voices[i].stage = 4;
         }
@@ -422,7 +469,7 @@ static void voice_off(int note)
 {
     int i;
     for (i = 0; i < NVOICE; i++)
-        if (voices[i].stage && voices[i].gate && !voices[i].seq && voices[i].note == note && PART_INST(voices[i].part) == cur_i) {
+        if (voices[i].stage && voices[i].gate && !voices[i].seq && voices[i].note == note && PART_INST(own_part(&voices[i])) == cur_i) {
             voices[i].gate = 0;
             voices[i].stage = 4;
         }
@@ -432,7 +479,7 @@ static void voice_move(int from, int to)
 {
     int i, moved = 0;
     for (i = 0; i < NVOICE; i++)
-        if (voices[i].stage && voices[i].gate && !voices[i].seq && voices[i].note == from && PART_INST(voices[i].part) == cur_i) {
+        if (voices[i].stage && voices[i].gate && !voices[i].seq && voices[i].note == from && PART_INST(own_part(&voices[i])) == cur_i) {
             voices[i].note = (uint8_t)to;
             voices[i].target = (f32)to;
             moved = 1;
@@ -940,6 +987,8 @@ static int click_mode(void) { return st.seq[5] < 3 ? st.seq[5] : CLICK_REC; }
 static void click_run(f32 pos, int sound)
 {
     int bt = seq_bar_ticks(), tick = (int)pos % bt, e = (int)pos / 24;
+    if (pos < 0.0f)                              /* (a take begun a little before its bar) */
+        return;
     if (e != click_at && sound && seq_accent(tick - tick % 24)) {
         click_env = 1.0f;
         click_pe = 1.0f;
@@ -1191,12 +1240,17 @@ static void loop_record(int note, int on, int vel)
     }
     if (on && chord_now == CH_AFTER)
         t = (f32)ifloor(t + 0.5f);                /* (to the nearest tick: an even strum stays even) */
+    if (t < 0.0f && loop_state == LOOP_REC) {    /* (before the take's first bar: on it, and the rest of a strum after it) */
+        if (on && chord_now != CH_AFTER)
+            chord_shift -= t;
+        t = on ? 0.0f : 12.0f;
+    }
     if (on && t >= loop_len)
         t -= loop_len;
     if (on && t < 0.0f)
         t += loop_len;
     if (on && free_first < 0.0f) {
-        free_first = loop_pos;
+        free_first = maxf(loop_pos, 0.0f);
         if (take_left >= TAKE_WAIT) {            /* (a set length, counted from the bar its first note is in) */
             take_at = bar_of(loop_pos);
             take_left = take_at + take_len - loop_pos;
@@ -1721,7 +1775,7 @@ static int mv_target(void)
 }
 static APART void mv_take(int lay, int lane, int v, int was)
 {
-    int i, t = (int)loop_pos, have = 0, done = 0;
+    int i, t = imax(0, (int)loop_pos), have = 0, done = 0;
     if ((loop_state != LOOP_REC && loop_state != LOOP_DUB) || !layers() || lane >= NMV || lay > NLAYER || (lane == MV_VOL) != (lay > 0))
         return;
     if (lay && (!st.layer[lay - 1].part || st.layer[lay - 1].open))
@@ -2373,9 +2427,16 @@ static void take_go(void)
     loop_len = st.seq[1] == BARS_FREE ? free_cap() : (f32)(loop_bars() * seq_bar_ticks());
     loop_pos = 0.0f;
     click_at = -1;
-    if (free_on && (free_pos < (f32)(seq_bar_ticks() - 48) || own_on())) {    /* (over a beat or BAND: where that is) */
-        loop_pos = free_pos;                     /* the click was counting: the take starts on its bar, not on your first note */
-        click_at = (int)free_pos / 24;
+    if (free_on) {                               /* the click was counting: the take starts on its bar, not on your first note */
+        f32 bt = (f32)seq_bar_ticks();
+        int own = beat_on() || (band_running() && !band_fresh());
+        if (free_pos >= bt - PICKUP) {           /* (a first note a little early is the next bar's: over a beat or BAND, which */
+            if (own)                             /* go on as they are, the take waits for that) */
+                loop_pos = free_pos - bt;
+        } else if (own || cur_i != I_BAND) {     /* (and BAND starts with its first chord: that is where its bar is) */
+            loop_pos = free_pos;
+            click_at = (int)free_pos / 24;
+        }
     }
     loop_state = LOOP_REC;
     free_take = st.seq[1] == BARS_FREE;
@@ -2855,7 +2916,7 @@ static void handle(uint32_t e)
         if (loop_state == LOOP_PLAY && a)
             lay_wait |= 1u << ((a - 1) & (NLAYER - 1));
         for (i = 0; i < NVOICE; i++)
-            if (voices[i].stage && voices[i].gate && voices[i].seq == 1 && voices[i].lay == a) {
+            if (voices[i].stage && voices[i].gate && voices[i].seq == 1 && own_lay(&voices[i]) == a) {
                 voices[i].gate = 0;
                 voices[i].stage = 4;
                 mout(0, voices[i].note, 0);
@@ -3092,18 +3153,18 @@ void eng_seq_info(SeqInfo *si)
     si->loop_state = loop_state;
     {
         f32 end = loop_state == LOOP_PLAY ? play_end : loop_len;
-        si->loop_pos = end > 0.0f ? loop_pos / end : 0.0f;
+        si->loop_pos = end > 0.0f ? maxf(loop_pos, 0.0f) / end : 0.0f;
     }
     si->free_bars = 0;
     if (free_dub && loop_state == LOOP_DUB)
         si->free_bars = (int)(loop_pos / (f32)seq_bar_ticks()) + 1;
     if (free_take && loop_state == LOOP_REC) {
-        f32 bt = (f32)seq_bar_ticks(), p = loop_pos;
+        f32 bt = (f32)seq_bar_ticks(), p = maxf(loop_pos, 0.0f);
         si->free_bars = (int)(p / bt) + 1;
         si->loop_pos = (p - (f32)(si->free_bars - 1) * bt) / bt;
     }
     {
-        f32 bt = (f32)seq_bar_ticks(), len = loop_len, at = loop_pos;
+        f32 bt = (f32)seq_bar_ticks(), len = loop_len, at = maxf(loop_pos, 0.0f);
         si->from = -1.0f;
         if ((loop_state == LOOP_DUB || loop_state == LOOP_REC) && free_first >= 0.0f)
             si->from = bar_of(free_first) / bt;
@@ -3177,9 +3238,9 @@ int eng_seq_leds(uint32_t *out, int page_open, int blink)
             for (i = 0; i < ne; i++)
                 if ((lev[i].on & 1) && lev[i].tick / bt == (int)loop_pos / bt)
                     m |= 1u << WHITE[imin(lev[i].tick % bt / 24, n - 1) / per];
-            at = imin((int)loop_pos % bt / 24, n - 1) / per;
+            at = imin(imax((int)loop_pos, 0) % bt / 24, n - 1) / per;
         } else if (s != LOOP_IDLE)
-            at = imin((int)loop_pos / 24, n - 1) / per;
+            at = imin(imax((int)loop_pos, 0) / 24, n - 1) / per;
     }
     if (at >= 0)
         m ^= 1u << WHITE[at];
@@ -3216,16 +3277,16 @@ int eng_band_heard(int lay)
 {
     int i, low = 128, fifth = 7, third = 0;
     for (i = 0; i < NVOICE; i++)
-        if (voices[i].stage && voices[i].gate && PART_INST(voices[i].part) == I_BAND && voices[i].lay == lay)
+        if (voices[i].stage && voices[i].gate && PART_INST(voices[i].from) == I_BAND && voices[i].from && voices[i].flay == lay)
             low = imin(low, voices[i].note);
     for (i = 0; i < NVOICE; i++)
-        if (voices[i].stage && voices[i].gate && PART_INST(voices[i].part) == I_BAND && voices[i].lay == lay) {
+        if (voices[i].stage && voices[i].gate && PART_INST(voices[i].from) == I_BAND && voices[i].from && voices[i].flay == lay) {
             int d = (voices[i].note - low) % 12;
             if (d == 3 || d == 4) third = d;
             if (d == 6 || d == 8) fifth = d;
         }
     for (i = 0; i < NVOICE; i++)                 /* (a fifth of its own: the other is something over it) */
-        if (voices[i].stage && voices[i].gate && PART_INST(voices[i].part) == I_BAND && voices[i].lay == lay && (voices[i].note - low) % 12 == 7)
+        if (voices[i].stage && voices[i].gate && PART_INST(voices[i].from) == I_BAND && voices[i].from && voices[i].flay == lay && (voices[i].note - low) % 12 == 7)
             fifth = 7;
     return low < 128 ? (int)CUE(low, fifth, third) : 0;
 }
@@ -3582,6 +3643,12 @@ static void part_mix(uint32_t mask, int inst, int part, const Mod *m, f32 lg, f3
         pr = 1.0f + minf(0.0f, pan) * 0.8f;
         gl = g * pl;
         gr = g * pr;
+        if (v->from) {                           /* (BAND's volume, or its layer's, over the instrument's) */
+            f32 to = from_gain(v->flay, inst);
+            e0 *= v->vg;
+            v->vg = mix_to(v->vg, to, 0.07f);
+            e1 *= v->vg;
+        }
         de = (e1 - e0) * (1.0f / (f32)CTRL);
         vk = v->vk;
         if (v->declick) {                        /* taken over: the new note starts where the old one was */
@@ -3909,7 +3976,7 @@ static void block(f32 *L, f32 *R)
     lay_hush_set();
     if (lay_hushed)                              /* a layer just muted: what it was sounding lets go */
         for (i = 0; i < NVOICE; i++)
-            if (voices[i].stage && voices[i].gate && voices[i].seq && lay_hush(voices[i].lay)) {
+            if (voices[i].stage && voices[i].gate && voices[i].seq && lay_hush(own_lay(&voices[i]))) {
                 voices[i].gate = 0;
                 voices[i].stage = 4;
                 mout(0, voices[i].note, 0);
@@ -4405,8 +4472,8 @@ void eng_layer_act(f32 *act)
         f32 e;
         if (!v->stage)
             continue;
-        l = lay_heard_as(v->part, v->lay, v->seq);
-        if (!l || (!v->seq && !v->lay))
+        l = lay_heard_as(own_part(v), own_lay(v), v->seq);
+        if (!l || (!v->seq && !own_lay(v)))
             l = NLAYER + 1;                      /* (the hand's) */
         e = v->env * (f32)v->vel * (1.0f / 127.0f);
         act[l - 1] = maxf(act[l - 1], maxf(exp2fx(-10.0f * v->age), 0.5f * e * e));
@@ -4441,7 +4508,7 @@ void eng_snapshot(Vis *vis)
     vis->hand_pitch = hand_pitch;
     if (layers())                                /* the picture is the instrument in hand: its own notes move it */
         for (i = 0; i < NVOICE; i++)
-            if (PART_INST(voices[i].part) != cur_i)
+            if (PART_INST(own_part(&voices[i])) != cur_i)
                 vis->v[i].on = 0;
     vis->scope = scope;
     vis->scope_pos = (int)(scope_w & (SCOPE_N - 1));

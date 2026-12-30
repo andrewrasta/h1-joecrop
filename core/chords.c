@@ -515,7 +515,6 @@ SMALL static void strike(int key, int deg, int grp, int vel, int mod)
         for (v = 1; v < NV; v++)
             if ((h.iv[v] - h.iv[0]) % 12 == 7) fifth = 7;
         e->cue = (uint8_t)CUE(h.root + h.iv[0] + shift + 120, fifth, third);
-        band_tempo(1);
         eng_post_band(e->cue, ahead);
     } else
         e->cue = 0;

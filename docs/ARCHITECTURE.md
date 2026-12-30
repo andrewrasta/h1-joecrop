@@ -334,10 +334,15 @@ The river keeps its shoreline in LAVA's field (`h1_scratch`): only one of the tw
 
 ### BAND
 
-`core/band.c` is an instrument whose own voices are chords: `chords_live` is always so with it in hand, and they are made
-by `mochi_note` and `mochi_render`, which read whose voice it is, without MOCHI's post. So its volume, ENV, LFO, sends,
-layers and knob recording are any instrument's. The drums and the bass are more: ordinary voices with `seq` `SEQ_BAND` and
-no layer, on BONK's part and the style's bass's, so they sound as those instruments stand. A style is in the flash alone:
+`core/band.c` (B-SIDE on the screen) is an instrument with no sound of its own. `chords_live` is always so with it in hand,
+and `voice_on_part` starts its notes on the instrument KEYS names (`band_keys`), as that one stands: `Voice.part` is that
+instrument's and `lay` 0, and `from` and `flay` keep the part and the layer the note is recorded as, which is what a
+note-off, a mute and the pictures go by (`own_part`, `own_lay`). `Voice.vg` is its volume, or its layer's, over the
+instrument's. The ENV, LFO and FX pages turn the KEYS instrument's (`sound_inst`). The drums and the bass are ordinary voices with `seq` `SEQ_BAND` and
+no layer, on BONK's part and the style's bass's, so they sound as those instruments stand; with no voice free
+they take over one of their own (`band_voice`), not a chord that rings on. It has more styles (`NSTYLE`)
+than `NALGO`: as the last instrument its parts may run on past the others', and its styles share one set of knobs, so the
+saved state is laid out as before. A style is in the flash alone:
 two masks of sixteen steps for each of five drums (always, and as BUSY goes up) and two lines for the bass.
 
 `band_tick` runs in `block()` after the loop and the pattern. With either of them running it takes its place in the bar
@@ -349,6 +354,9 @@ ahead of the notes, and every note a take has of them carries it in `LEv.on`, bi
 can't hide what the chord was. The loop's version is the same: those bits were always zero, and a zero means the chord is
 listened for (`eng_band_heard`: the lowest note held is the root), as it is for a pattern's steps and for MIDI. SPREAD pins
 the root under the others so that this holds.
+
+A take that finds it stopped starts its bar at the first chord. Over one already playing, a first note up to an eighth
+before the bar line begins the take at a negative `loop_pos`, so the band's bar goes on and the note is on the line.
 
 `B.lay` is the layer the last chord came from. `eng_band_as` gives the style, the knobs and the volume as that layer was
 left, or as they are in hand, and stops the band when the layer is muted or gone. With `-DH1_808` the 808 has its

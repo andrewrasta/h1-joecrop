@@ -2,15 +2,19 @@
 
 ## Unreleased
 
-**BAND, the sixteenth instrument:** a key is a whole chord, and drums and a bass follow it, on two record players.
-- The algorithms are its styles: LO-FI, SOUL, BOSSA, DISCO, REGGAE, FUNK, ROCK and JAZZ, each with its tempo. The knobs are DRUMS,
-  BASS, CHORDS and BUSY.
-- The band plays on when you turn to another instrument. PLAY stops it.
-- OCT- stops the drums' record and puts it back on, OCT+ the bass's. HOME brings up the chords' river, and its knobs.
+**B-SIDE, the sixteenth instrument:** a key is a whole chord, and drums and a bass follow it, on two record players.
+- The algorithms are its thirteen styles: LO-FI, SOUL, BOSSA, DISCO, REGGAE, FUNK, ROCK, JAZZ, POP, HOUSE, TRAP, REGGAETON and
+  COUNTRY. They share the knobs: DRUMS, BASS, KEYS and BUSY.
+- KEYS is the instrument the chords are played on: any but the three with drums, as you left it. DRUMS or BASS at 0 is off.
+- The band plays on when you turn to another instrument. PLAY stops it. HOME brings up the chords' river, and its knobs.
 - A loop or a pattern of its chords brings the drums and the bass along, in the style it was played in.
 
 **BONK's cymbals are new**, on every kit: the hats, closed and open, are high and clean, and the crash is a splash that
-darkens as it dies away. All are as bright struck softly as hard. BAND plays the hats too.
+darkens as it dies away. All are as bright struck softly as hard. B-SIDE plays the hats too.
+
+**Fixed**: a small click when a note took over a voice from an instrument that is turned down.
+
+**Fixed**: over a beat that keeps its own bar, a take whose first note was struck a little early began a bar too soon.
 
 ## 0.7.1
 

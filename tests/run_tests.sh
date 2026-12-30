@@ -60,7 +60,7 @@ ASAN_OPTIONS=detect_leaks=0 build/h1looper
 "${CC:-cc}" -std=c99 -O1 -g -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -w \
     core/*.c tests/band.c -o build/h1band -lm
 pids=
-for k in 0 1 2 3 4; do
+for k in 0 1 2 3 4 5 6 7; do
     ASAN_OPTIONS=detect_leaks=0 build/h1band $k & pids="$pids $!"
 done
 for p in $pids; do wait $p; done
